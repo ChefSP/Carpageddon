@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CARPAGEDDON: Droga do Piekła</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
+<link rel="stylesheet" href="./ui/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" class="hidden">
+  <div id="lowhp"></div>
+  <div id="vignette"></div>
+  <div class="tl panel"><div id="lvl"></div><div id="wave"></div><div id="killc"></div></div>
+  <div class="tr panel"><div id="score">0</div><div id="combo"></div><div id="scalesc"></div></div>
+  <div id="bossbar" class="hidden"><div id="bossname"></div><div class="bar boss"><i></i><s style="left:33%"></s><s style="left:66%"></s></div></div>
+  <div id="players"></div>
+  <div class="bl panel"><div class="lbl">MOTOCYKL <b id="hpt"></b></div><div class="bar hp"><i id="hp"></i></div><div class="lbl">SZARŻA (Shift)</div><div class="bar nitro"><i id="nitro"></i></div><div id="buffs"></div></div>
+  <div class="br panel"><div id="wname"></div><div id="ammo"></div><div id="bombs"></div><div id="slots"></div></div>
+  <div id="labels"></div>
+  <div id="banner"></div><div id="toast"></div>
+  <div id="downed" class="hidden"></div>
+  <div id="perks" class="hidden"></div>
+</div>
+<div id="menu"></div>
+<div id="loading"><div class="fish">🐟</div><p>Napełniamy wannę…</p></div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

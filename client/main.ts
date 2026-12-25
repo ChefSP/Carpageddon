@@ -1,0 +1,332 @@
+import { DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost } from '../shared/data';
+import { emptyInput, type Input, type State, type Ev, type Mode, type S2C, type RoomInfo, type Score } from '../shared/types';
+import { WAVES_PER_LEVEL } from '../shared/sim/step';
+import { GameView } from './render/view';
+import { PICKUP_INFO } from './render/models';
+import { AudioSys } from './audio/audio';
+import { LocalSession, NetSession, Connection, type Session } from './net/session';
+import { loadSave, persist, loadout, checkAchievements } from './ui/save';
+
+const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector(s) as T;
+const esc=(s:string)=>s.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const save=loadSave();
+const audio=new AudioSys(); audio.sfxVol=save.settings.sfx; audio.musicVol=save.settings.music;
+const conn=new Connection();
+let view:GameView;
+let session:Session|null=null;
+let screen='main';
+let paused=false, ended=false;
+let lobbyInfo:Extract<S2C,{t:'lobby'}>|null=null, myNetId=0;
+let rooms:RoomInfo[]=[], serverScores:Score[]|null=null, netError='';
+let mode:Mode='campaign', startLevel=0;
+let lastState:State|null=null;
+
+/* ================= WEJŚCIE ================= */
+const keys=new Set<string>(); let mx=innerWidth/2, my=innerHeight*.35, mouseDown=false, weapon=0;
+const pressed=new Set<string>();
+addEventListener('keydown',e=>{
+  if((e.target as HTMLElement).tagName==='INPUT') return;
+  audio.unlock(); secretKeys(e.code);
+  if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if(!keys.has(e.code)) pressed.add(e.code);
+  keys.add(e.code);
+  if(e.code==='Escape'&&session&&!ended) togglePause();
+  if(session){
+    const p=lastState?.players.find(p=>p.id===session!.you);
+    const n=+e.code.replace('Digit','');
+    if(p&&e.code.startsWith('Digit')){
+      if(p.offer.length&&n>=1&&n<=3) session.perk(p.offer[n-1]);
+      else if(p.weapons.includes(n-1)) weapon=n-1;
+    }
+    if(p&&(e.code==='KeyQ'||e.code==='KeyE')) cycle(p.weapons,e.code==='KeyE'?1:-1);
+  }
+});
+addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('blur',()=>{ keys.clear(); mouseDown=false; });
+addEventListener('mousemove',e=>{ mx=e.clientX; my=e.clientY; });
+addEventListener('mousedown',e=>{ audio.unlock(); if(e.button===0&&(e.target as HTMLElement).id==='game') mouseDown=true; });
+addEventListener('mouseup',e=>{ if(e.button===0) mouseDown=false; });
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('wheel',e=>{ const p=lastState?.players.find(p=>p.id===session?.you); if(p&&session) cycle(p.weapons,Math.sign(e.deltaY)); },{passive:true});
+function cycle(list:number[],d:number){ const i=list.indexOf(weapon); weapon=list[(i+d+list.length)%list.length]; }
+let rmb=false; addEventListener('mousedown',e=>{ if(e.button===2) rmb=true; }); addEventListener('mouseup',e=>{ if(e.button===2) rmb=false; });
+
+function readInput(s:State|null):Input{
+  const i=emptyInput(); const k=(...c:string[])=>c.some(x=>keys.has(x));
+  const back=rmb||k('KeyC'); view.lookBack=back;
+  // kamera patrzy w +Z, więc prawa strona ekranu to -X
+  i.sx=((k('KeyA','ArrowLeft')?1:0)-(k('KeyD','ArrowRight')?1:0))*(back?-1:1);
+  i.sz=((k('KeyW','ArrowUp')?1:0)-(k('KeyS','ArrowDown')?1:0))*(back?-1:1);
+  i.boost=k('ShiftLeft','ShiftRight'); i.jump=pressed.has('Space'); i.reload=pressed.has('KeyR'); i.bomb=pressed.has('KeyG')||pressed.has('KeyF'); i.horn=pressed.has('KeyH');
+  i.fire=mouseDown||k('KeyJ'); i.weapon=weapon;
+  if(s){ const [x,y,z]=view.aim(mx,my,s); i.ax=x;i.ay=y;i.az=z; }
+  pressed.clear();
+  return i;
+}
+
+/* ================= SEKRETY ================= */
+let konami=0, typed=''; const KONAMI=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','KeyB','KeyA'];
+let logoClicks=0;
+function secret(id:string,reward:number,msg:string){ if(save.secrets.includes(id)) return; save.secrets.push(id); save.scales+=reward; persist(save); audio.play('buy'); alertBox(`SEKRET! ${msg} (+${reward} łusek)`); }
+function secretKeys(code:string){
+  konami=code===KONAMI[konami]?konami+1:code===KONAMI[0]?1:0;
+  if(konami===KONAMI.length){ konami=0; secret('konami',1000,'Kod Dziadka'); }
+  typed=(typed+code.replace('Key','')).slice(-6); if(typed==='CHRZAN') secret('chrzan',500,'Tajny przepis na chrzan');
+}
+function alertBox(t:string){ const d=document.createElement('div'); d.className='modal'; d.style.zIndex='40'; d.innerHTML=`<p class="big">${esc(t)}</p>`; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
+
+/* ================= MENU ================= */
+const menu=$('#menu');
+function show(name:string){ screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); }
+const header=(title:string,back='main',extra='')=>`<header><button data-go="${back}">← Wróć</button><h2>${title}</h2><div>${extra||`<span class="money">🐟 ${save.scales} łusek</span>`}</div></header>`;
+const modeNames:Record<Mode,string>={campaign:'Droga do Piekła',endless:'Niekończąca Wigilia',bossrush:'Parada Bossów'};
+function modeCards(cur:Mode,curLevel:number,host:boolean){
+  const desc:Record<Mode,string>={campaign:'Kampania: 7 lokacji, 4 bossów, ratuj Święta.',endless:'Fale bez końca. Co 5 fal boss. Bij rekordy.',bossrush:'Czterech bossów pod rząd. Tylko dla twardzieli.'};
+  const rushLocked=!save.stats.bosses;
+  return `<div class="grid">${(Object.keys(modeNames) as Mode[]).map(m=>{ const lock=m==='bossrush'&&rushLocked; return `<div class="card ${cur===m?'sel':''} ${lock?'lock':host?'click':''}" ${lock||!host?'':`data-mode="${m}"`}><h3>${modeNames[m]}</h3><p>${lock?'🔒 Pokonaj pierwszego bossa.':desc[m]}</p></div>`; }).join('')}</div>
+  ${cur==='campaign'?`<h4>Start od lokacji</h4><div class="row">${LEVELS.map((l,i)=>`<button ${i>save.level||!host?'disabled':''} class="${curLevel===i?'sel':''}" data-level="${i}">${i>save.level?'🔒 ':''}${i+1}. ${l.name}</button>`).join('')}</div>`:''}`;
+}
+const controls=`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza</div>`;
+
+function render(){
+  if(session){ return renderOverlay(); }
+  const S=save;
+  if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
+    <button class="primary" data-go="play">▶ PLAY</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button></div>
+    <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}</div>${controls}</div>`;
+  else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}
+    <div class="row" style="margin-top:20px"><button class="primary" data-act="solo" style="font-size:28px">▶ ODPAL SILNIK</button></div><p style="opacity:.8;font-size:14px;line-height:2">${controls}</p></div></div>`;
+  else if(screen==='garage') menu.innerHTML=`<div class="screen side">${header('GARAŻ')}<div class="body">
+    <h4>Motocykle</h4>${BIKES.map((b,i)=>{ const own=S.bikes.includes(i); return `<div class="card ${S.bike===i?'sel':''}" style="margin-bottom:8px"><h3>${b.name}</h3><p>${b.desc}<br>Pancerz ${b.hp} · Zwrotność ${Math.round(b.handling*100)}% · Przyspieszenie ${Math.round(b.accel*100)}%</p><button data-bike="${i}" ${!own&&S.scales<b.cost?'disabled':''}>${S.bike===i?'✓ Wybrany':own?'Wybierz':`Kup za ${b.cost}`}</button></div>`; }).join('')}
+    <h4>Lakier</h4><div class="row">${PAINTS.map(c=>`<div class="swatch ${S.color===c?'sel':''}" data-paint="${c}" style="background:#${c.toString(16).padStart(6,'0')}"></div>`).join('')}</div>
+    <h4>Arsenał</h4>${WEAPONS.map((w,i)=>{ const own=S.weapons.includes(i); return `<div class="card" style="margin-bottom:8px"><h3>${i+1}. ${w.name}</h3><p>${w.desc}</p>${own?'<b class="money">✓ W arsenale</b>':`<button data-weapon="${i}" ${S.scales<w.cost?'disabled':''}>Kup za ${w.cost}</button>`}</div>`; }).join('')}</div></div>`;
+  else if(screen==='upgrades') menu.innerHTML=`<div class="screen">${header('ULEPSZENIA')}<div class="body"><div class="grid">${UPGRADES.map(u=>{ const l=S.upgrades[u.id]||0, max=l>=u.max, c=upgradeCost(u.id,l); return `<div class="card"><h3>${u.name}</h3><p>${u.desc}</p><div style="color:var(--acc)">${'■'.repeat(l)}${'□'.repeat(u.max-l)}</div><button data-up="${u.id}" ${max||S.scales<c?'disabled':''}>${max?'MAX':`Ulepsz za ${c}`}</button></div>`; }).join('')}</div>
+    <h4>Osiągnięcia (+100 łusek każde)</h4><div class="grid">${ACHIEVEMENTS.map(a=>`<div class="card ${S.ach.includes(a.id)?'sel':'lock'}"><h3>${S.ach.includes(a.id)?'🏅 ':''}${a.name}</h3><p>${a.desc}</p></div>`).join('')}</div>
+    <h4>Atlas Karpi</h4><div class="grid">${Object.values(ENEMIES).map(e=>`<div class="card"><h3 style="color:#${e.belly.toString(16).padStart(6,'0')}">${e.name}</h3><p>${e.tip}</p></div>`).join('')}</div></div></div>`;
+  else if(screen==='leaderboard'){
+    const table=(list:Score[])=>list.length?`<table><tr><th>#</th><th>Kierowca</th><th>Punkty</th><th>Karpie</th><th>Fala</th><th>Tryb</th><th>Gracze</th><th>Data</th></tr>${list.slice(0,20).map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="money">${s.score}</td><td>${s.kills}</td><td>${s.wave}</td><td>${modeNames[s.mode]||''}</td><td>${s.players}</td><td>${esc(s.date)}</td></tr>`).join('')}</table>`:'<p>Jeszcze nic. Ryby czekają.</p>';
+    menu.innerHTML=`<div class="screen">${header('RANKING')}<div class="body"><h4>Twoje rekordy (ten komputer)</h4>${table(S.scores)}<h4>Ranking serwera (multiplayer)</h4>${serverScores?table(serverScores):`<p>${netError||'Łączenie…'}</p>`}
+      <h4>Statystyki</h4><p>Gry: ${S.stats.games} · Karpie: ${S.stats.kills} · Pojazdy: ${S.stats.vehicles} · Bossowie: ${S.stats.bosses} · Najlepsze combo: ×${S.stats.bestCombo}</p></div></div>`; }
+  else if(screen==='settings') menu.innerHTML=`<div class="screen">${header('USTAWIENIA')}<div class="body">
+    <h4>Nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
+    <h4>Muzyka</h4><input type="range" id="music" min="0" max="1" step=".05" value="${S.settings.music}">
+    <h4>Efekty dźwiękowe</h4><input type="range" id="sfx" min="0" max="1" step=".05" value="${S.settings.sfx}">
+    <h4>Jakość grafiki</h4><div class="row">${(['low','medium','high'] as const).map((q,i)=>`<button class="${S.settings.quality===q?'sel':''}" data-q="${q}">${['Niska','Średnia','Wysoka'][i]}</button>`).join('')}</div>
+    <h4>Rozgrywka</h4><div class="row"><button data-act="shake">Wstrząsy kamery: ${S.settings.shake?'TAK':'NIE'}</button><button data-act="road">Ruch asfaltu: ${{front:'PRZY PRZODZIE',always:'ZAWSZE',never:'NIGDY'}[S.settings.roadMode]}</button><button data-act="numbers">Liczby obrażeń: ${S.settings.numbers?'TAK':'NIE'}</button></div>
+    <h4>Adres serwera (puste = ten, z którego otwarto grę)</h4><input type="text" id="server" style="width:360px" placeholder="np. 192.168.1.20:3000" value="${esc(S.settings.server)}">
+    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p></div></div>`;
+  else if(screen==='multiplayer') menu.innerHTML=`<div class="screen">${header('MULTIPLAYER')}<div class="body"><p class="err">${esc(netError)}</p>
+    <h4>Twój nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
+    <h4>Szybka gra i nowe pokoje (do 4 graczy)</h4><div class="row"><button class="primary" data-act="quick">⚡ Szybka gra</button><button data-act="create-public">Nowy publiczny</button><button data-act="create-private">Nowy prywatny 🔒</button></div>
+    <h4>Dołącz kodem</h4><div class="row"><input type="text" id="code" class="code" maxlength="4" placeholder="KOD"><button data-act="join">Dołącz</button></div>
+    <h4>Publiczne pokoje <button data-act="refresh" style="font-size:12px;padding:2px 8px">odśwież</button></h4>
+    ${rooms.length?`<table><tr><th>Kod</th><th>Gospodarz</th><th>Tryb</th><th>Gracze</th><th></th></tr>${rooms.map(r=>`<tr><td>${r.code}</td><td>${esc(r.name)}</td><td>${modeNames[r.mode]}${r.started?' (w trakcie)':''}</td><td>${r.players}/${r.max}</td><td><button data-join="${r.code}">Wejdź</button></td></tr>`).join('')}</table>`:'<p style="opacity:.7">Brak otwartych pokoi — załóż pierwszy!</p>'}</div></div>`;
+  else if(screen==='lobby'&&lobbyInfo){
+    const L=lobbyInfo, me=L.players.find(p=>p.id===myNetId), host=!!me?.host;
+    menu.innerHTML=`<div class="screen">${header(L.isPublic?'POKÓJ PUBLICZNY':'POKÓJ PRYWATNY','leave','<span></span>')}<div class="body"><p class="err">${esc(netError)}</p>
+      <div>Kod pokoju — podaj go znajomym:</div><div class="row"><span class="bigcode">${L.code}</span><button data-act="copy">Kopiuj</button></div>
+      <h4>Ekipa (${L.players.length}/4)</h4><table>${L.players.map(p=>`<tr><td><span style="color:#${p.color.toString(16).padStart(6,'0')}">●</span> ${esc(p.name)}${p.id===myNetId?' (ty)':''}</td><td>${p.host?'👑 gospodarz':p.ready?'✅ gotowy':'⏳ czeka'}</td></tr>`).join('')}</table>
+      <h4>Tryb ${host?'':'(wybiera gospodarz)'}</h4>${modeCards(L.mode,L.level,host)}
+      <div class="row" style="margin-top:18px">${host?`<button class="primary" data-act="start" ${L.players.some(p=>!p.host&&!p.ready)?'disabled':''}>▶ START</button>`:`<button class="primary" data-act="ready">${me?.ready?'Anuluj gotowość':'✓ Jestem gotowy'}</button>`}</div></div></div>`;
+  }
+}
+
+menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
+  if(t.id==='nick') save.name=t.value.slice(0,14)||'Zbyszek';
+  if(t.id==='music'){ save.settings.music=audio.musicVol=+t.value; audio.volumes(); }
+  if(t.id==='sfx'){ save.settings.sfx=audio.sfxVol=+t.value; audio.volumes(); }
+  if(t.id==='server'){ save.settings.server=t.value; conn.ws?.close(); }
+  persist(save);
+});
+menu.addEventListener('click',async e=>{
+  audio.unlock();
+  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-mode],[data-level],[data-bike],[data-paint],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
+  if(!t||(t as HTMLButtonElement).disabled) return;
+  const d=t.dataset; audio.play('ui');
+  if(d.go){ if(d.go==='leave'){ conn.send({t:'leave'}); lobbyInfo=null; return show('multiplayer'); } return show(d.go); }
+  if(d.mode){ mode=d.mode as Mode; if(screen==='lobby') conn.send({t:'settings',mode,level:startLevel}); }
+  if(d.level){ startLevel=+d.level; if(screen==='lobby') conn.send({t:'settings',mode:lobbyInfo!.mode,level:startLevel}); }
+  if(d.bike){ const i=+d.bike; if(!save.bikes.includes(i)){ if(save.scales<BIKES[i].cost) return; save.scales-=BIKES[i].cost; save.bikes.push(i); audio.play('buy'); } save.bike=i; }
+  if(d.paint) save.color=+d.paint;
+  if(d.weapon){ const i=+d.weapon; if(!save.weapons.includes(i)&&save.scales>=WEAPONS[i].cost){ save.scales-=WEAPONS[i].cost; save.weapons.push(i); audio.play('buy'); } }
+  if(d.up){ const l=save.upgrades[d.up]||0, c=upgradeCost(d.up,l); if(save.scales>=c&&l<UPGRADES.find(u=>u.id===d.up)!.max){ save.scales-=c; save.upgrades[d.up]=l+1; audio.play('buy'); } }
+  if(d.q){ save.settings.quality=d.q as 'low'; view.setQuality(d.q); }
+  if(d.join) conn.send({t:'join',code:d.join,loadout:loadout(save)});
+  switch(d.act){
+    case 'logo': if(++logoClicks===12) secret('logo',300,'Karp wigilijny cię pozdrawia'); return;
+    case 'solo': return startSolo();
+    case 'shake': save.settings.shake=!save.settings.shake; break;
+    case 'road': save.settings.roadMode=save.settings.roadMode==='front'?'always':save.settings.roadMode==='always'?'never':'front'; view.env.roadMode=save.settings.roadMode; break;
+    case 'numbers': save.settings.numbers=!save.settings.numbers; break;
+    case 'quick': conn.send({t:'quick',loadout:loadout(save)}); break;
+    case 'create-public': case 'create-private': conn.send({t:'create',loadout:loadout(save),isPublic:d.act==='create-public',mode:'campaign',level:0}); break;
+    case 'join': conn.send({t:'join',code:$<HTMLInputElement>('#code').value,loadout:loadout(save)}); return;
+    case 'refresh': return void connectAndList();
+    case 'ready': conn.send({t:'ready',ready:!lobbyInfo?.players.find(p=>p.id===myNetId)?.ready}); return;
+    case 'start': conn.send({t:'start'}); return;
+    case 'copy': navigator.clipboard?.writeText(lobbyInfo!.code).catch(()=>{}); return;
+    case 'resume': return togglePause();
+    case 'quit': return quit();
+    case 'again': { const s=session!; if(s.online){ conn.send({t:'start'}); return; } endSession(); return startSolo(); }
+  }
+  persist(save); render();
+});
+
+async function connectAndList(){
+  try{ await conn.open(save.settings.server); netError=''; conn.send({t:'list'}); }
+  catch(e){ netError=(e as Error).message; if(screen==='multiplayer') render(); }
+}
+async function fetchScores(){ serverScores=null; try{ await conn.open(save.settings.server); conn.send({t:'scores'}); }catch(e){ netError=(e as Error).message; if(screen==='leaderboard') render(); } }
+setInterval(()=>{ if(screen==='multiplayer'&&!session&&document.activeElement?.tagName!=='INPUT') conn.send({t:'list'}); },4000);
+
+conn.on=(m:S2C)=>{
+  if(m.t==='rooms'){ const same=JSON.stringify(rooms)===JSON.stringify(m.rooms); rooms=m.rooms; if(!same&&screen==='multiplayer'&&!session&&document.activeElement?.tagName!=='INPUT') render(); }
+  else if(m.t==='scores'){ serverScores=m.scores; if(screen==='leaderboard'&&!session) render(); }
+  else if(m.t==='joined'){ myNetId=m.you; netError=''; }
+  else if(m.t==='lobby'){ lobbyInfo=m; mode=m.mode; startLevel=m.level; if(!session){ screen='lobby'; render(); } else if(ended) render(); }
+  else if(m.t==='start'){ if(session) endSession(); begin(new NetSession(conn,myNetId)); }
+  else if(m.t==='error'){ netError=m.msg; if(session) toast(m.msg); else render(); }
+  else (session as NetSession|null)?.receive?.(m);
+};
+conn.onClose=()=>{ netError='Utracono połączenie z serwerem.'; lobbyInfo=null; rooms=[]; if(session?.online){ finishRun(); endSession(); screen='multiplayer'; render(); } else if(screen==='lobby'){ screen='multiplayer'; render(); } };
+
+/* ================= PRZEBIEG GRY ================= */
+let earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0};
+function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,loadout(save))); }
+function begin(s:Session){
+  session=s; ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k='';
+  view.reset(); view.hideMenu(); menu.innerHTML=''; (document.activeElement as HTMLElement)?.blur();
+  $('#hud').classList.remove('hidden'); document.body.classList.add('playing'); $('#banner').classList.remove('show'); $('#toast').innerHTML=''; $('#labels').innerHTML=''; floaters=[];
+}
+function endSession(){
+  session?.destroy(); session=null; view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
+}
+function quit(){ const online=session?.online; if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
+function togglePause(){ paused=!paused; render(); }
+
+/** Zapisuje łupy z rozgrywki (również przy wyjściu w trakcie). */
+function finishRun(){
+  const s=lastState, p=s?.players.find(p=>p.id===session?.you); if(!s||!p) return [];
+  save.scales+=p.scales; save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.games++;
+  if(p.score>0){ save.scores.push({name:save.name,score:p.score,kills:p.kills,wave:s.waveNum,mode:s.mode,players:s.players.length,date:new Date().toISOString().slice(0,10)}); save.scores.sort((a,b)=>b.score-a.score); save.scores=save.scores.slice(0,20); }
+  const got=checkAchievements(save); persist(save); return got;
+}
+
+function renderOverlay(){
+  const s=lastState, p=s?.players.find(p=>p.id===session!.you);
+  if(ended&&s&&p){
+    const win=s.phase==='win';
+    menu.innerHTML=`<div class="modal"><h2>${win?'ŚWIĘTA URATOWANE!':'ZJEDZONY PRZEZ KARPIE'}</h2><p>${win?'Pierwsza gwiazdka świeci. Na stole pierogi. Karpie… w wannach.':'W tym roku karp je ciebie.'}</p>
+      <table><tr><td>Punkty</td><td class="money">${p.score}</td></tr><tr><td>Pokonane karpie</td><td>${p.kills}</td></tr><tr><td>Zniszczone pojazdy</td><td>${p.vkills}</td></tr><tr><td>Najlepsze combo</td><td>×${p.bestCombo}</td></tr><tr><td>Zdobyte łuski</td><td class="money">+${p.scales}</td></tr>
+      ${s.players.length>1?s.players.map(q=>`<tr><td>${esc(q.name)}</td><td>${q.score}</td></tr>`).join(''):''}</table>
+      <p class="money">${gotAch.map(a=>'🏅 '+esc(a)).join('<br>')}</p>
+      ${session!.online?(lobbyInfo?.players.find(q=>q.id===myNetId)?.host?'<button class="primary" data-act="again">↻ Jeszcze raz (cała ekipa)</button>':'<p>Czekaj, aż gospodarz zacznie od nowa…</p>'):'<button class="primary" data-act="again">↻ Jeszcze raz</button>'}
+      <button data-act="quit">Do menu</button></div>`;
+  } else if(paused) menu.innerHTML=`<div class="modal"><h2>PAUZA</h2>${session!.online?'<p>W multiplayerze gra toczy się dalej!</p>':''}<p style="line-height:2">${controls}</p>
+    ${p?.perks.length?`<p>Bonusy: ${p.perks.map(id=>PERKS.find(x=>x.id===id)!.name).join(', ')}</p>`:''}
+    <button class="primary" data-act="resume">Wracam na drogę</button><button data-act="quit">Wyjdź do menu (łupy zostają)</button></div>`;
+  else menu.innerHTML='';
+}
+let gotAch:string[]=[];
+
+/* ================= HUD ================= */
+let heartT=0;
+let bannerT=0, introLevel=-1, shownPerks='';
+function banner(title:string,sub='',dur=2.6){ const b=$('#banner'); b.innerHTML=`${esc(title)}<small>${esc(sub)}</small>`; b.classList.add('show'); bannerT=dur; }
+function toast(t:string){ const d=document.createElement('div'); d.textContent=t; $('#toast').appendChild(d); setTimeout(()=>d.remove(),2600); while($('#toast').children.length>3) $('#toast').firstChild!.remove(); }
+let floaters:{el:HTMLElement;x:number;y:number;z:number;t:number}[]=[];
+function floater(x:number,y:number,z:number,text:string,cls:string){ if(floaters.length>40) return; const el=document.createElement('div'); el.className='dmg '+cls; el.textContent=text; $('#labels').appendChild(el); floaters.push({el,x:x+(Math.random()-.5),y:y+1,z,t:.7}); }
+
+function onEvents(events:Ev[],s:State){
+  const you=session!.you;
+  for(const e of events){
+    if(!((e.k==='reload'||e.k==='switch'||e.k==='shield')&&e.p!==undefined&&e.p!==you)) audio.play(e.k,e.a);
+    switch(e.k){
+      case 'hit': case 'vhit': if(save.settings.numbers&&e.p===you) floater(e.x!,e.y!,e.z!,String(e.a),e.b?'crit':e.k==='vhit'?'veh':''); break;
+      case 'wave': banner(`FALA ${e.a}`,e.s); break;
+      case 'level': banner(LEVELS[e.a!].name,LEVELS[e.a!].story,5); if(s.mode==='campaign'&&e.a!>save.level){ save.level=e.a!; persist(save); } break;
+      case 'cleared': banner('FALA ODPARTA','Wybierz bonus (1, 2, 3)',2); break;
+      case 'bossintro': { const b=BOSSES[e.s as keyof typeof BOSSES]; banner(b.name,b.title,3.8); break; }
+      case 'roar': toast('„'+e.s+'”'); break;
+      case 'phase': banner(`FAZA ${e.a}`,e.s,2); break;
+      case 'bossdead': earned.bosses++; if(e.s==='krol') earned.king++; banner('BOSS POKONANY!',`Nagroda: ${BOSSES[e.s as keyof typeof BOSSES].reward} łusek`,3); break;
+      case 'msg': if(e.p===undefined||e.p===you) toast(e.s!); break;
+      case 'pickup': if(e.p===you) toast(PICKUP_INFO[e.s!]?.name||e.s!); break;
+      case 'down': toast(`${e.s} leży! Podjedź, żeby pomóc.`); break;
+      case 'hurt': if(e.p===you){ const v=$('#vignette'); v.style.opacity='1'; setTimeout(()=>v.style.opacity='0',120); if(save.settings.shake) view.fx.shake=Math.min(1,view.fx.shake+.35); } break;
+      case 'horn': toast('TRĄĄĄB!'); break;
+      case 'over': case 'win': break;
+    }
+  }
+}
+
+const setW=(el:HTMLElement,k:number)=>el.style.width=Math.max(0,Math.min(1,k))*100+'%';
+function hud(s:State,dt:number){
+  const p=s.players.find(p=>p.id===session!.you); if(!p) return;
+  if(bannerT>0&&(bannerT-=dt)<=0) $('#banner').classList.remove('show');
+  if(introLevel!==s.level&&s.phase==='intro'){ introLevel=s.level; banner(LEVELS[s.level].name,LEVELS[s.level].story,4.5); if(s.mode==='campaign'&&s.level>save.level){ save.level=s.level; persist(save); } }
+  const L=LEVELS[s.level]; audio.key=L.key; audio.bpm=L.bpm; audio.intensity=s.boss?2:1;
+  $('#lvl').textContent=L.name+(session!.online?` · ${(session as NetSession).ping} ms`:'');
+  $('#wave').textContent=s.phase==='boss'?'BOSS':s.mode==='campaign'?`FALA ${Math.max(1,s.wave)}/${WAVES_PER_LEVEL}`:`FALA ${Math.max(1,s.waveNum)}`;
+  $('#killc').textContent=`Pokonane karpie: ${p.kills}${s.players.length>1?` (ekipa: ${s.totalKills})`:''}`;
+  $('#score').textContent=p.score.toLocaleString('pl-PL'); $('#combo').textContent=p.combo>1?`COMBO ×${p.combo}`:''; $('#scalesc').textContent=`🐟 +${p.scales}`;
+  $('#hpt').textContent=`${Math.ceil(p.hp)}/${p.maxHp}`; setW($('#hp'),p.hp/p.maxHp); $('.bar.hp').classList.toggle('low',p.hp<p.maxHp*.3); setW($('#nitro'),p.boost/p.boostMax); $('.bar.nitro').classList.toggle('ready',p.boost>=DASH.cost);
+  // czerwony ekran poniżej 35% HP — im mniej życia, tym mocniej
+  const hpK=p.hp/p.maxHp, low=p.alive&&hpK<.35&&s.phase!=='over', lh=$('#lowhp');
+  lh.classList.toggle('on',low); lh.style.opacity=low?String(Math.min(1,.45+(.35-hpK)*2)):'0';
+  if(low&&!paused&&(heartT-=dt)<=0){ heartT=.9; audio.play('heart'); }
+  $('#buffs').textContent=[p.quad>0&&`×4 OBRAŻEŃ ${Math.ceil(p.quad)}s`,p.frenzy>0&&`SZAŁ ${Math.ceil(p.frenzy)}s`,p.shield>0&&`TARCZA ${Math.ceil(p.shield)}s`,p.lives>0&&`sianko ×${p.lives}`].filter(Boolean).join(' · ');
+  const w=WEAPONS[p.weapon], res=p.res[p.weapon];
+  $('#wname').textContent=w.name;
+  $('#ammo').innerHTML=p.reloadT>0?'<small>PRZEŁADOWANIE…</small>':`${p.frenzy>0?'∞':p.mag[p.weapon]} <small>/ ${isFinite(res)&&res>=0?res:'∞'}</small>`;
+  $('#bombs').textContent=`💣 Bombki (G): ${p.bombs}`;
+  $('#slots').innerHTML=p.weapons.map(i=>`<span class="${i===p.weapon?'sel':''}">${i+1}</span>`).join('');
+  const bb=$('#bossbar'); bb.classList.toggle('hidden',!s.boss);
+  if(s.boss){ $('#bossname').textContent=BOSSES[s.boss.type].name+` · faza ${s.boss.phase+1}/3`; setW($('#bossbar i'),s.boss.hp/s.boss.maxHp); }
+  $('#players').innerHTML=s.players.length>1?s.players.map(q=>`<div>${esc(q.name)} ${q.alive?'':'💀'} <span style="float:right">${q.score}</span><div class="bar hp"><i style="width:${q.hp/q.maxHp*100}%"></i></div></div>`).join(''):'';
+  const dn=$('#downed'); dn.classList.toggle('hidden',p.alive||s.phase==='over');
+  if(!p.alive) dn.textContent=p.lives>0?'Leżysz… sianko pod obrusem zaraz cię postawi.':`Leżysz! Kolega musi podjechać (${Math.round(p.revive*100)}%).`;
+  // karty bonusów
+  const perks=$('#perks'), key=p.offer.join(); perks.classList.toggle('hidden',!p.offer.length);
+  if(key!==shownPerks){ shownPerks=key; perks.innerHTML=key?`<div class="row">${p.offer.map((id,i)=>{ const k=PERKS.find(x=>x.id===id)!; return `<div class="card" data-perk="${id}"><h3><kbd>${i+1}</kbd> ${k.name}</h3><p>${k.desc}</p></div>`; }).join('')}</div>`:''; }
+  // nicki, liczby obrażeń, strzałki do zagrożeń poza ekranem
+  const lab=$('#labels');
+  lab.querySelectorAll('.tag,.arrow').forEach(e=>e.remove());
+  const add=(cls:string,x:number,y:number,text='',rot?:number)=>{ const d=document.createElement('div'); d.className=cls; d.textContent=text; d.style.left=x+'px'; d.style.top=y+'px'; if(rot!==undefined) d.style.transform=`rotate(${rot}rad)`; lab.appendChild(d); };
+  if(s.players.length>1) for(const q of s.players){ const sc=view.project(q.x,q.y+3,q.z); if(!sc.behind) add('tag'+(q.alive?'':' down'),sc.x,sc.y,q.alive?q.name:`✚ ${q.name} ${Math.round(q.revive*100)}%`); }
+  let arrows=0;
+  for(const t of [...s.enemies,...s.vehicles]){ const sc=view.project(t.x,1.5,t.z); if(!sc.behind&&sc.x>0&&sc.x<innerWidth&&sc.y>0&&sc.y<innerHeight) continue; if(++arrows>10) break;
+    const a=Math.atan2(-(t.x-p.x),t.z-p.z); const cx=innerWidth/2+Math.sin(a)*innerWidth*.34, cy=innerHeight/2-Math.cos(a)*innerHeight*.34; add('arrow'+('type' in t&&t.type==='zloty'?' gold':''),cx,cy,'',a); }
+  floaters=floaters.filter(f=>{ f.t-=dt; f.y+=dt*2; const sc=view.project(f.x,f.y,f.z); f.el.style.left=sc.x+'px'; f.el.style.top=sc.y+'px'; f.el.style.opacity=String(Math.min(1,f.t*3)); if(f.t>0) return true; f.el.remove(); return false; });
+}
+$('#perks').addEventListener('click',e=>{ const c=(e.target as HTMLElement).closest('[data-perk]') as HTMLElement|null; if(c){ audio.play('buy'); session?.perk(c.dataset.perk!); } });
+
+/* ================= PĘTLA ================= */
+let lastT=performance.now();
+function frame(now:number){
+  const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
+  try{
+    if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,save.color,screen==='garage'); pressed.clear(); }
+    else if(paused&&!session.online&&!ended){ pressed.clear(); }
+    else {
+      const input=paused||ended?emptyInput():readInput(lastState);
+      if(paused||ended) input.weapon=weapon;
+      const {state,events}=session.update(input,dt);
+      if(state){
+        lastState=state;
+        onEvents(events,state); view.handleEvents(events,state);
+        view.shakeScale=save.settings.shake?1:0;
+        view.render(state,session.you,dt,input.fire); hud(state,dt);
+        if(!ended&&(state.phase==='over'||state.phase==='win')){ ended=true; mouseDown=false; gotAch=finishRun(); setTimeout(()=>{ if(session&&ended){ audio.intensity=0; render(); } },1400); }
+      }
+    }
+  }catch(err){ console.error(err); toast('Błąd gry: '+(err as Error).message); }
+  requestAnimationFrame(frame);
+}
+
+try{
+  view=new GameView($<HTMLCanvasElement>('#game'));
+  view.setQuality(save.settings.quality); view.env.roadMode=save.settings.roadMode;
+  render(); $('#loading').remove(); requestAnimationFrame(frame);
+  (window as any).__carp={ get state(){ return lastState; }, get session(){ return session; }, view };
+}catch(e){ console.error(e); $('#loading').innerHTML='<p>Nie udało się uruchomić grafiki 3D. Włącz WebGL / akcelerację sprzętową i odśwież stronę.</p>'; }

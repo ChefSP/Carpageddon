@@ -1,0 +1,14 @@
+import assert from 'node:assert';
+import { createWorld, addPlayer, spawnEnemy } from '../shared/sim/core';
+import { step } from '../shared/sim/step';
+import { emptyInput } from '../shared/types';
+const w=createWorld('campaign',0,1), p=addPlayer(w,1,{name:'a',bike:0,color:0,upgrades:{},weapons:[0,1]}); w.rnd=()=>.99; // bez losowych znajdziek
+const go=(boost:boolean,n:number,sx=0)=>{ for(let k=0;k<n;k++) step(w,new Map([[1,{...emptyInput(),boost,sx}]]),1/60); };
+const e=spawnEnemy(w,'zwykly',0,1,4); p.inv=0;
+go(true,60);
+assert.ok(p.z>5&&p.z<9,'jedna szarża do przodu mimo trzymania: z='+p.z);
+assert.ok(e.hp<=0,'taran zabija zwykłego karpia');
+assert.ok(p.boost<100&&p.boost>60,'paliwo zużyte i odnawia się: '+p.boost);
+go(false,1); const x=p.x; go(true,14,1); assert.ok(p.x-x>5,'unik w bok');
+p.boost=10; go(false,1); const z=p.z; go(true,10); assert.ok(Math.abs(p.z-z)<.5,'bez paliwa nie ma szarży');
+console.log('DASH OK');

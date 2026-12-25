@@ -1,0 +1,29 @@
+{
+  "name": "carpageddon",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "vite build && node scripts.mjs",
+    "start": "node dist/server.js",
+    "dev": "tsx watch server/index.ts & vite",
+    "test": "tsx tests/sim.ts && tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "type": "module"
+}
