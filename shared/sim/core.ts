@@ -52,7 +52,7 @@ export function spawnVehicle(w:World, type:VehicleType, pool:EnemyType[], cargo?
 }
 
 export function hurtPlayer(w:World,p:Player,dmg:number,src?:{x:number,z:number}){
-  if(!p.alive||p.inv>0||w.s.phase==='over'||w.s.phase==='win') return;
+  if(!p.alive||p.god||p.inv>0||w.s.phase==='over'||w.s.phase==='win') return;
   if(p.shield>0){ emit(w,{k:'shield',x:p.x,y:1,z:p.z}); p.inv=.2; return; }
   p.hp-=dmg; p.inv=.35; p.combo=Math.floor(p.combo*.5);
   if(src){ const dx=p.x-src.x; p.vx+=clamp(dx,-1,1)*6; }

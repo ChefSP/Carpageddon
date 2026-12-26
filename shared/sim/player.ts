@@ -1,4 +1,4 @@
-import { DASH, WEAPONS, BIKES, ENEMIES, BOSSES, VEHICLES, ROAD_HALF, Z_MIN, Z_MAX } from '../data';
+import { DASH, WEAPONS, BIKES, ENEMIES, BOSSES, VEHICLES, ROAD_HALF, Z_MIN, Z_MAX, DASH_OVER } from '../data';
 import type { Input, Player } from '../types';
 import { World, clamp, rand, emit, perkCount, magSize, damageEnemy, damageVehicle, damageBoss, explode } from './core';
 
@@ -13,7 +13,8 @@ export function moveBike(p:Player,i:Input,dt:number){
   p.vz+=(sz*maxZ-p.vz)*(1-Math.exp(-dt*5*bike.accel));
   p.x+=p.vx*dt; p.z+=p.vz*dt;
   if(Math.abs(p.x)>ROAD_HALF){ p.x=Math.sign(p.x)*ROAD_HALF; p.vx*=-.25; }
-  if(p.z<Z_MIN){p.z=Z_MIN;p.vz=0;} if(p.z>Z_MAX){p.z=Z_MAX;p.vz=0;}
+  if(p.z<Z_MIN){p.z=Z_MIN;p.vz=0;} // przód: zamiast twardej ściany motocykl po szarży sprężyście wraca na limit
+  if(p.z>Z_MAX){ p.vz=Math.min(p.vz,0); if(p.dashT<=0){ p.z=Z_MAX+(p.z-Z_MAX)*Math.exp(-dt*2.2); if(p.z-Z_MAX<.05) p.z=Z_MAX; } }
   // SZARŻA: krótki zryw w kierunku jazdy (bez kierunku — do przodu); odpala się na naciśnięcie, nie na trzymanie
   if(i.boost && !p.dashHeld && p.alive && p.dashT<=0 && p.boost>=DASH.cost){
     const l=Math.hypot(sx,sz); p.dashX=l?sx/l:0; p.dashZ=l?sz/l:1; p.dashT=DASH.time; p.boost-=DASH.cost;
@@ -22,7 +23,7 @@ export function moveBike(p:Player,i:Input,dt:number){
   p.boost=clamp(p.boost+DASH.regen*dt,0,p.boostMax);
   p.boosting=p.dashT>0 && p.alive;
   if(p.boosting){
-    p.dashT-=dt; p.x=clamp(p.x+p.dashX*DASH.speed*dt,-ROAD_HALF,ROAD_HALF); p.z=clamp(p.z+p.dashZ*DASH.speed*dt,Z_MIN,Z_MAX);
+    p.dashT-=dt; p.x=clamp(p.x+p.dashX*DASH.speed*dt,-ROAD_HALF,ROAD_HALF); p.z=clamp(p.z+p.dashZ*DASH.speed*dt,Z_MIN,Z_MAX+DASH_OVER);
   } else p.dashT=0;
   if(i.jump && p.alive && p.y<=0){ p.vy=10.5; }
   p.vy-=28*dt; p.y+=p.vy*dt; if(p.y<=0){p.y=0;p.vy=0;}

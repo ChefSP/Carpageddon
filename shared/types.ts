@@ -10,7 +10,7 @@ export interface Player {
   boost:number; boostMax:number; boosting:boolean; dashT:number; dashX:number; dashZ:number; dashHeld:boolean; ram:number[]; bombs:number; bombT:number; hornT:number; aimx:number; aimy:number; aimz:number; firing:boolean;
   score:number; kills:number; vkills:number; combo:number; comboT:number; bestCombo:number; scales:number; gold:number;
   quad:number; shield:number; frenzy:number; slow:number;
-  perks:string[]; offer:string[]; up:Upgrades;
+  perks:string[]; offer:string[]; up:Upgrades; god?:boolean;
 }
 export interface Enemy { id:number; type:EnemyType; x:number; y:number; z:number; vx:number; vy:number; vz:number; hp:number; maxHp:number; t:number; cd:number; state:number; tx:number; tz:number; veh:number; flash:number; }
 export interface Vehicle { id:number; type:VehicleType; x:number; z:number; tx:number; tz:number; hp:number; maxHp:number; t:number; cd:number; cargo:number; pool:EnemyType[]; leaving:boolean; flash:number; open:number; }

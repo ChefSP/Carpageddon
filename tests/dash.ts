@@ -12,3 +12,6 @@ assert.ok(p.boost<100&&p.boost>60,'paliwo zużyte i odnawia się: '+p.boost);
 go(false,1); const x=p.x; go(true,14,1); assert.ok(p.x-x>5,'unik w bok');
 p.boost=10; go(false,1); const z=p.z; go(true,10); assert.ok(Math.abs(p.z-z)<.5,'bez paliwa nie ma szarży');
 console.log('DASH OK');
+// szarża przebija przedni limit, a potem motocykl wraca
+p.z=16; p.boost=100; go(false,1); go(true,14); assert.ok(p.z>21,'przebicie limitu: '+p.z); go(false,180); assert.ok(Math.abs(p.z-16)<.1,'powrót: '+p.z);
+console.log('SCIANA OK');

@@ -5,6 +5,7 @@ import { GameView } from './render/view';
 import { PICKUP_INFO } from './render/models';
 import { AudioSys } from './audio/audio';
 import { LocalSession, NetSession, Connection, type Session } from './net/session';
+import { runCheat, CHEAT_HELP } from './ui/cheats';
 import { loadSave, persist, loadout, checkAchievements } from './ui/save';
 
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector(s) as T;
@@ -27,6 +28,7 @@ const pressed=new Set<string>();
 addEventListener('keydown',e=>{
   if((e.target as HTMLElement).tagName==='INPUT') return;
   audio.unlock(); secretKeys(e.code);
+  if(e.code==='Backquote'&&session&&!ended){ e.preventDefault(); if(session.online) toast('Kody działają tylko w grze solo'); else openCheats(); return; }
   if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   if(!keys.has(e.code)) pressed.add(e.code);
   keys.add(e.code);
@@ -64,6 +66,22 @@ function readInput(s:State|null):Input{
   return i;
 }
 
+/* ================= KODY DO TESTÓW ================= */
+let cheating=false, cheated=false;
+function openCheats(){
+  if(cheating) return; cheating=true; keys.clear(); pressed.clear(); mouseDown=false;
+  const d=document.createElement('div'); d.className='modal'; d.id='cheats';
+  d.innerHTML=`<h2>KODY</h2><input type="text" maxlength="12" placeholder="wpisz i Enter" autocomplete="off"><table>${CHEAT_HELP.map(([c,t])=>`<tr><td class="money">${c}</td><td>${t}</td></tr>`).join('')}</table><p style="font-size:13px">Enter — użyj · Esc — zamknij · gra z kodami nie trafia do rankingu</p>`;
+  document.body.appendChild(d);
+  const input=d.querySelector('input')!; setTimeout(()=>{ input.value=''; input.focus(); });
+  const close=()=>{ cheating=false; d.remove(); };
+  input.addEventListener('keydown',e=>{
+    e.stopPropagation();
+    if(e.code==='Escape'||e.code==='Backquote'){ e.preventDefault(); close(); }
+    if(e.code==='Enter'&&session instanceof LocalSession){ const code=input.value; close(); if(!code.trim()) return; cheated=true; toast(runCheat(code,session.w,save)); persist(save); audio.play('buy'); }
+  });
+}
+
 /* ================= SEKRETY ================= */
 let konami=0, typed=''; const KONAMI=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','KeyB','KeyA'];
 let logoClicks=0;
@@ -86,7 +104,7 @@ function modeCards(cur:Mode,curLevel:number,host:boolean){
   return `<div class="grid">${(Object.keys(modeNames) as Mode[]).map(m=>{ const lock=m==='bossrush'&&rushLocked; return `<div class="card ${cur===m?'sel':''} ${lock?'lock':host?'click':''}" ${lock||!host?'':`data-mode="${m}"`}><h3>${modeNames[m]}</h3><p>${lock?'🔒 Pokonaj pierwszego bossa.':desc[m]}</p></div>`; }).join('')}</div>
   ${cur==='campaign'?`<h4>Start od lokacji</h4><div class="row">${LEVELS.map((l,i)=>`<button ${i>save.level||!host?'disabled':''} class="${curLevel===i?'sel':''}" data-level="${i}">${i>save.level?'🔒 ':''}${i+1}. ${l.name}</button>`).join('')}</div>`:''}`;
 }
-const controls=`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza</div>`;
+const controls=`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza · <kbd>&#96;</kbd> kody</div>`;
 
 function render(){
   if(session){ return renderOverlay(); }
@@ -194,12 +212,12 @@ conn.onClose=()=>{ netError='Utracono połączenie z serwerem.'; lobbyInfo=null;
 let earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0};
 function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,loadout(save))); }
 function begin(s:Session){
-  session=s; ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k='';
+  session=s; cheating=false; cheated=false; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k='';
   view.reset(); view.hideMenu(); menu.innerHTML=''; (document.activeElement as HTMLElement)?.blur();
   $('#hud').classList.remove('hidden'); document.body.classList.add('playing'); $('#banner').classList.remove('show'); $('#toast').innerHTML=''; $('#labels').innerHTML=''; floaters=[];
 }
 function endSession(){
-  session?.destroy(); session=null; view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
+  session?.destroy(); session=null; cheating=false; document.querySelector('#cheats')?.remove(); view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
 }
 function quit(){ const online=session?.online; if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
 function togglePause(){ paused=!paused; render(); }
@@ -207,6 +225,7 @@ function togglePause(){ paused=!paused; render(); }
 /** Zapisuje łupy z rozgrywki (również przy wyjściu w trakcie). */
 function finishRun(){
   const s=lastState, p=s?.players.find(p=>p.id===session?.you); if(!s||!p) return [];
+  if(cheated){ persist(save); return []; } // testy nie psują rankingu, statystyk ani osiągnięć
   save.scales+=p.scales; save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.games++;
   if(p.score>0){ save.scores.push({name:save.name,score:p.score,kills:p.kills,wave:s.waveNum,mode:s.mode,players:s.players.length,date:new Date().toISOString().slice(0,10)}); save.scores.sort((a,b)=>b.score-a.score); save.scores=save.scores.slice(0,20); }
   const got=checkAchievements(save); persist(save); return got;
@@ -244,7 +263,7 @@ function onEvents(events:Ev[],s:State){
     switch(e.k){
       case 'hit': case 'vhit': if(save.settings.numbers&&e.p===you) floater(e.x!,e.y!,e.z!,String(e.a),e.b?'crit':e.k==='vhit'?'veh':''); break;
       case 'wave': banner(`FALA ${e.a}`,e.s); break;
-      case 'level': banner(LEVELS[e.a!].name,LEVELS[e.a!].story,5); if(s.mode==='campaign'&&e.a!>save.level){ save.level=e.a!; persist(save); } break;
+      case 'level': banner(LEVELS[e.a!].name,LEVELS[e.a!].story,5); if(s.mode==='campaign'&&!cheated&&e.a!>save.level){ save.level=e.a!; persist(save); } break;
       case 'cleared': banner('FALA ODPARTA','Wybierz bonus (1, 2, 3)',2); break;
       case 'bossintro': { const b=BOSSES[e.s as keyof typeof BOSSES]; banner(b.name,b.title,3.8); break; }
       case 'roar': toast('„'+e.s+'”'); break;
@@ -252,7 +271,7 @@ function onEvents(events:Ev[],s:State){
       case 'bossdead': earned.bosses++; if(e.s==='krol') earned.king++; banner('BOSS POKONANY!',`Nagroda: ${BOSSES[e.s as keyof typeof BOSSES].reward} łusek`,3); break;
       case 'msg': if(e.p===undefined||e.p===you) toast(e.s!); break;
       case 'pickup': if(e.p===you) toast(PICKUP_INFO[e.s!]?.name||e.s!); break;
-      case 'down': toast(`${e.s} leży! Podjedź, żeby pomóc.`); break;
+      case 'down': if(s.players.length>1&&e.p!==you) toast(`${e.s} leży! Podjedź, żeby pomóc.`); break;
       case 'hurt': if(e.p===you){ const v=$('#vignette'); v.style.opacity='1'; setTimeout(()=>v.style.opacity='0',120); if(save.settings.shake) view.fx.shake=Math.min(1,view.fx.shake+.35); } break;
       case 'horn': toast('TRĄĄĄB!'); break;
       case 'over': case 'win': break;
@@ -264,7 +283,7 @@ const setW=(el:HTMLElement,k:number)=>el.style.width=Math.max(0,Math.min(1,k))*1
 function hud(s:State,dt:number){
   const p=s.players.find(p=>p.id===session!.you); if(!p) return;
   if(bannerT>0&&(bannerT-=dt)<=0) $('#banner').classList.remove('show');
-  if(introLevel!==s.level&&s.phase==='intro'){ introLevel=s.level; banner(LEVELS[s.level].name,LEVELS[s.level].story,4.5); if(s.mode==='campaign'&&s.level>save.level){ save.level=s.level; persist(save); } }
+  if(introLevel!==s.level&&s.phase==='intro'){ introLevel=s.level; banner(LEVELS[s.level].name,LEVELS[s.level].story,4.5); if(s.mode==='campaign'&&!cheated&&s.level>save.level){ save.level=s.level; persist(save); } }
   const L=LEVELS[s.level]; audio.key=L.key; audio.bpm=L.bpm; audio.intensity=s.boss?2:1;
   $('#lvl').textContent=L.name+(session!.online?` · ${(session as NetSession).ping} ms`:'');
   $('#wave').textContent=s.phase==='boss'?'BOSS':s.mode==='campaign'?`FALA ${Math.max(1,s.wave)}/${WAVES_PER_LEVEL}`:`FALA ${Math.max(1,s.waveNum)}`;
@@ -285,7 +304,7 @@ function hud(s:State,dt:number){
   if(s.boss){ $('#bossname').textContent=BOSSES[s.boss.type].name+` · faza ${s.boss.phase+1}/3`; setW($('#bossbar i'),s.boss.hp/s.boss.maxHp); }
   $('#players').innerHTML=s.players.length>1?s.players.map(q=>`<div>${esc(q.name)} ${q.alive?'':'💀'} <span style="float:right">${q.score}</span><div class="bar hp"><i style="width:${q.hp/q.maxHp*100}%"></i></div></div>`).join(''):'';
   const dn=$('#downed'); dn.classList.toggle('hidden',p.alive||s.phase==='over');
-  if(!p.alive) dn.textContent=p.lives>0?'Leżysz… sianko pod obrusem zaraz cię postawi.':`Leżysz! Kolega musi podjechać (${Math.round(p.revive*100)}%).`;
+  if(!p.alive) dn.textContent=p.lives>0?'Leżysz… sianko pod obrusem zaraz cię postawi.':s.players.length<2?'Koniec jazdy…':`Leżysz! Kolega musi podjechać (${Math.round(p.revive*100)}%).`;
   // karty bonusów
   const perks=$('#perks'), key=p.offer.join(); perks.classList.toggle('hidden',!p.offer.length);
   if(key!==shownPerks){ shownPerks=key; perks.innerHTML=key?`<div class="row">${p.offer.map((id,i)=>{ const k=PERKS.find(x=>x.id===id)!; return `<div class="card" data-perk="${id}"><h3><kbd>${i+1}</kbd> ${k.name}</h3><p>${k.desc}</p></div>`; }).join('')}</div>`:''; }
@@ -307,7 +326,7 @@ function frame(now:number){
   const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
   try{
     if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,save.color,screen==='garage'); pressed.clear(); }
-    else if(paused&&!session.online&&!ended){ pressed.clear(); }
+    else if((paused||cheating)&&!session.online&&!ended){ pressed.clear(); }
     else {
       const input=paused||ended?emptyInput():readInput(lastState);
       if(paused||ended) input.weapon=weapon;

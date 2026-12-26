@@ -26,6 +26,9 @@ Darmowy plan usypia serwer po 15 minutach bez ruchu (pobudka trwa około minuty)
 WASD jazda · mysz celowanie i ogień · Spacja skok (przeskakuj przeszkody i fale uderzeniowe!) · Shift szarża (unik i taran, ładuje się sam i za zabicia) · G bombka ·
 1–6 / Q E / kółko broń · R przeładowanie · PPM lub C spojrzenie w tył · H klakson · Esc pauza
 
+## Kody testowe (tylko solo)
+Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KASA, ODBLOKUJ. Gra z kodami nie zapisuje łupów ani rekordów.
+
 ## Co jest w grze
 - **Tryby:** Droga do Piekła (7 lokacji, 4 bossów), Niekończąca Wigilia, Parada Bossów (po pokonaniu pierwszego bossa). Co-op do 4 graczy.
 - **13 rodzajów karpi**, 3 typy pojazdów, **4 bossów po 3 fazy**, 6 broni i bombki.

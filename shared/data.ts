@@ -3,6 +3,8 @@ export const ROAD_HALF = 8.6;
 /** Szarża: koszt paliwa, czas trwania, prędkość, obrażenia taranu. */
 export const DASH = { cost:35, time:.22, speed:32, regen:10, perKill:6, enemy:120, vehicle:90, boss:150 };
 export const Z_MIN = -12, Z_MAX = 16;
+/** O tyle metrów szarża może wyskoczyć przed przedni limit. */
+export const DASH_OVER = 9;
 
 export interface WeaponDef { id:string; name:string; desc:string; dmg:number; rate:number; mag:number; reserve:number; reload:number; speed:number; spread:number; pellets:number; splash:number; pierce:number; life:number; color:number; cost:number; }
 export const WEAPONS: WeaponDef[] = [
