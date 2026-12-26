@@ -1,7 +1,7 @@
 import { GAS, DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, type EnemyType, type VehicleType } from '../data';
 import type { State, Player, Enemy, Vehicle, Ev, Mode, Loadout } from '../types';
 
-export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; rnd:()=>number; bossIdx:number; }
+export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; wallT:number; strongLevel:number; rnd:()=>number; bossIdx:number; }
 
 export const clamp=(v:number,a:number,b:number)=>v<a?a:v>b?b:v;
 export const rand=(w:World,a:number,b:number)=>a+w.rnd()*(b-a);
@@ -17,7 +17,7 @@ export function nearestPlayer(w:World,x:number,z:number):Player|undefined{
 export function createWorld(mode:Mode, level:number, seed=Date.now()):World{
   let a=seed>>>0;
   const rnd=()=>{ a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
-  return { rnd, events:[], nextId:1, queue:[], loose:[], obstacleT:4, bossIdx:0,
+  return { rnd, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, bossIdx:0,
     s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1,
       players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[] } };
 }
@@ -31,7 +31,7 @@ export function addPlayer(w:World, id:number, l:Loadout):Player{
     hp:maxHp, maxHp, alive:true, revive:0, downT:0, inv:2, lives:lvl('life',2),
     weapon:0, weapons, mag:WEAPONS.map(d=>Math.round(d.mag*(1+.12*lvl('mag')))), res:WEAPONS.map(d=>d.reserve), reloadT:0, fireT:0, spin:0,
     boost:100*(1+.15*lvl('nitro')), boostMax:100*(1+.15*lvl('nitro')), boosting:false, dashT:0, dashX:0, dashZ:1, dashHeld:false, ram:[], bombs:1+lvl('bombs',3), bombT:0, hornT:0, aimx:0, aimy:1.2, aimz:20, firing:false,
-    score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
+    score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, hammer:0, hammerT:0, honks:0, honkT:0, strong:0, quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
   w.s.players.push(p); return p;
 }
 export const perkCount=(p:Player,id:string)=>{ let n=0; for(const x of p.perks) if(x===id) n++; return n; };
@@ -54,6 +54,7 @@ export function spawnVehicle(w:World, type:VehicleType, pool:EnemyType[], cargo?
 export function hurtPlayer(w:World,p:Player,dmg:number,src?:{x:number,z:number}){
   if(!p.alive||p.god||p.inv>0||w.s.phase==='over'||w.s.phase==='win') return;
   if(p.shield>0){ emit(w,{k:'shield',x:p.x,y:1,z:p.z}); p.inv=.2; return; }
+  if(p.hammer>0) dmg=Math.ceil(dmg/2);
   p.hp-=dmg; p.inv=.35; p.combo=Math.floor(p.combo*.5);
   if(src){ const dx=p.x-src.x; p.vx+=clamp(dx,-1,1)*6; }
   emit(w,{k:'hurt',x:p.x,y:1,z:p.z,a:dmg,p:p.id});
@@ -69,7 +70,7 @@ function addScore(p:Player,base:number){
 }
 
 export function dropPickup(w:World,x:number,z:number,kind?:string){
-  if(!kind){ const r=w.rnd(); kind=r<.3?'ammo':r<.52?'hp':r<.64?'nitro':r<.74?'bomb':r<.82?'shield':r<.9?'quad':r<.96?'frenzy':'slow'; }
+  if(!kind){ const r=w.rnd(); kind=r<.3?'ammo':r<.52?'hp':r<.64?'nitro':r<.74?'bomb':r<.82?'shield':r<.9?'quad':r<.945?'frenzy':r<.975?'slow':'mlot'; }
   w.s.pickups.push({id:w.nextId++, kind, x:clamp(x,-ROAD_HALF+.5,ROAD_HALF-.5), z, t:0});
 }
 
@@ -84,6 +85,7 @@ export function damageEnemy(w:World,e:Enemy,dmg:number,owner:number,crit=false){
   if(p){
     p.kills++; addScore(p,d.score*(1+GAS.score*w.s.gas)); p.boost=Math.min(p.boostMax,p.boost+DASH.perKill); p.scales+=Math.max(1,Math.round(d.cost));
     if(p.alive) p.hp=Math.min(p.maxHp,p.hp+1.5*perkCount(p,'vamp'));
+    if(e.type==='dzwigar'){ p.strong++; p.scales+=200; dropPickup(w,e.x,e.z,'mlot'); dropPickup(w,e.x+2,e.z,'bomb'); emit(w,{k:'msg',s:'Karp Dźwigar padł! +200 łusek'}); }
     if(e.type==='zloty'){ p.gold++; wish(w,p,e); }
     else if(perkCount(p,'explode') && w.rnd()<.18*perkCount(p,'explode')) explode(w,e.x,e.y,e.z,3.5,70,owner);
   }

@@ -10,6 +10,11 @@ export function loadSave():Save{
   try{ const s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s&&typeof s==='object'){ const out={...d,...s,stats:{...d.stats,...s.stats},settings:{...d.settings,...s.settings}}; if(!BIKES[out.bike]) out.bike=0; return out; } }catch{}
   return d;
 }
-export function persist(s:Save){ try{ localStorage.setItem(KEY,JSON.stringify(s)); }catch{} }
+let hook=()=>{};
+export const onPersist=(fn:()=>void)=>{ hook=fn; };
+export function persist(s:Save){ try{ localStorage.setItem(KEY,JSON.stringify(s)); }catch{} hook(); }
+/** Podmienia postęp (np. z konta), zostawiając ustawienia tego urządzenia. */
+export function applySave(t:Save,data:Partial<Save>){ const d=fresh(), settings=t.settings; Object.assign(t,d,data,{stats:{...d.stats,...data.stats},settings}); if(!BIKES[t.bike]) t.bike=0; }
+export const resetSave=(t:Save)=>applySave(t,{});
 export const loadout=(s:Save):Loadout=>({name:s.name,bike:s.bike,color:s.color,upgrades:s.upgrades,weapons:s.weapons});
 export function checkAchievements(s:Save){ const got=[]; for(const a of ACHIEVEMENTS) if(!s.ach.includes(a.id)&&a.check(s.stats)){ s.ach.push(a.id); s.scales+=100; got.push(a.name); } return got; }

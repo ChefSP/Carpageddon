@@ -34,6 +34,8 @@ function extras(type:EnemyType):{parts:Part[];glow?:Part[]}{
     case 'mutant': return {parts:[ball(0x8cff4a,[.3,.6,-.1],.24),ball(0x8cff4a,[-.4,.35,-.4],.18),ball(0xffffff,[0,.62,.62],.2),ball(0x101010,[0,.64,.8],.09),cone(0xe8e0c0,[.22,-.3,1.0],.06,.28),cone(0xe8e0c0,[-.22,-.3,1.0],.06,.28),cone(0xe8e0c0,[0,.02,1.04],.06,.22,[Math.PI,0,0]),cone(0x3d1a5c,[.45,.45,.2],.12,.5,[0,0,-.9]),cone(0x3d1a5c,[-.45,.45,.2],.12,.5,[0,0,.9])]};
     case 'rozdymka': { const p:Part[]=[ball(0xf0a040,[0,0,0],[.78,.78,.74])]; for(let i=0;i<22;i++){ const a=i*2.4,y=1-2*(i+.5)/22,r=Math.sqrt(1-y*y); const n=new THREE.Vector3(Math.cos(a)*r,y,Math.sin(a)*r); if(n.z>.55) continue; const e=new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),n)); p.push(cone(0x7a3b10,[n.x*.82,n.y*.82,n.z*.78],.07,.25,[e.x,e.y,e.z])); } return {parts:p}; }
     case 'medyk': return {parts:[box(0xffffff,[0,.78,.25],[.55,.28,.45]),box(0xd61f1f,[0,.8,.49],[.3,.09,.02]),box(0xd61f1f,[0,.8,.49],[.09,.24,.02]),torus(0x333333,[0,-.05,.45],[.5,.55,.2])],glow:[box(0x40ff80,[0,1.25,.1],[.36,.11,.11]),box(0x40ff80,[0,1.25,.1],[.11,.36,.11])]};
+    case 'dzwigar': return {parts:[torus(0x3a2416,[0,-.05,-.1],[.6,.74,.9]),box(0xd8d8d8,[0,-.05,.64],[.28,.2,.06]),torus(0xd01818,[0,.42,.42],[.44,.4,.3],[Math.PI/2,0,0]),
+      ...[-1,1].flatMap(k=>[ball(0xc97a4a,[k*.72,.05,.25],[.3,.26,.28]),ball(0xc97a4a,[k*.95,-.25,.45],[.2,.2,.3]),ball(0x222222,[k*.98,-.35,.75],.2)]),box(0x4a2e18,[.18,-.02,1.05],[.34,.08,.1],[0,0,-.3]),box(0x4a2e18,[-.18,-.02,1.05],[.34,.08,.1],[0,0,.3])]};
     case 'mikolaj': return {parts:[cone(0xc81414,[0,.95,.3],.34,.7,[-.45,0,0]),ball(0xffffff,[0,1.24,.14],.13),torus(0xffffff,[0,.66,.4],[.34,.34,.3],[Math.PI/2,0,0]),ball(0xffffff,[0,-.45,.8],[.34,.34,.2]),box(0x2a7a35,[.65,-.2,0],[.4,.4,.4]),box(0xffd020,[.65,-.2,0],[.42,.08,.42])]};
     case 'zloty': return {parts:[],glow:[torus(0xfff2a0,[0,1.05,.25],[.26,.26,.2],[Math.PI/2,0,0])]};
     default: return {parts:[]};
@@ -177,6 +179,8 @@ export function makeObstacle(kind:string):THREE.Object3D{
       case 'pacholek': return [cone(0xff6a10,[0,.55,0],.35,1.05),cyl(0xffffff,[0,.55,0],.2,.16),box(0x222222,[0,.04,0],[.8,.08,.8])];
       case 'klody': return [cyl(0x6a4526,[0,.35,0],.38,3.3,[0,0,Math.PI/2]),cyl(0x7a522e,[.3,.82,.1],.24,1.9,[0,0,Math.PI/2+.1]),cyl(0xd9b98a,[1.66,.35,0],.3,.04,[0,0,Math.PI/2]),cyl(0xd9b98a,[-1.66,.35,0],.3,.04,[0,0,Math.PI/2])];
       case 'auto': return [box(0x7a8fb0,[0,.65,0],[2.5,.6,1.3]),box(0x6a7fa0,[-.2,1.2,0],[1.3,.55,1.2]),box(0x22384a,[-.2,1.2,0],[1.32,.38,1.1]),cyl(0x151515,[.85,.35,.62],.32,.2,[Math.PI/2,0,0]),cyl(0x151515,[-.85,.35,.62],.32,.2,[Math.PI/2,0,0]),cyl(0x151515,[.85,.35,-.62],.32,.2,[Math.PI/2,0,0]),cyl(0x151515,[-.85,.35,-.62],.32,.2,[Math.PI/2,0,0]),ball(0xffffff,[-.2,1.52,0],[.75,.14,.65])];
+      case 'mur': { const p:Part[]=[box(0xf2f2f2,[0,.62,0],[18,.36,.3]),box(0x44464e,[9.1,.6,0],[.6,1.2,.6]),box(0x44464e,[-9.1,.6,0],[.6,1.2,.6]),box(0xffd020,[0,.08,0],[17.6,.06,.9])]; for(let i=0;i<14;i++) p.push(box(0xd8261c,[-8.4+i*1.3,.62,0],[.6,.38,.32])); return p; }
+      case 'kula': return [ball(0x8d9096,[0,.8,0],.85),torus(0x6a6d73,[0,.8,0],[.8,.8,.3])];
       case 'bloto': return [cyl(0x3a2a14,[0,.02,0],1.4,.04),cyl(0x4a3a1c,[.3,.04,.2],.7,.04),ball(0x4a3a1c,[-.4,.08,-.3],[.2,.1,.2])];
       case 'beczka': return [cyl(0xb8321f,[0,.65,0],.6,1.3),torus(0x333333,[0,1.05,0],[.6,.6,.25],[Math.PI/2,0,0]),torus(0x333333,[0,.25,0],[.6,.6,.25],[Math.PI/2,0,0]),box(0xffd020,[0,.65,-.6],[.45,.45,.04],[0,0,.78])];
       default: return [box(0xff00ff,[0,.5,0],[1,1,1])];
@@ -184,12 +188,18 @@ export function makeObstacle(kind:string):THREE.Object3D{
   };
   return mesh(cached('obs:'+kind,P));
 }
-export const PICKUP_INFO:Record<string,{c:number;name:string}>={hp:{c:0xff4060,name:'Apteczka (pierogi)'},ammo:{c:0xffc040,name:'Amunicja'},nitro:{c:0x40a0ff,name:'Paliwo na szarże'},bomb:{c:0xd040ff,name:'+1 Bombka'},shield:{c:0x40ffe0,name:'Tarcza z pokrywki'},quad:{c:0xa050ff,name:'Poczwórny chrzan!'},frenzy:{c:0xff8020,name:'Szał: bez przeładowania!'},slow:{c:0xc0f0ff,name:'Zamrażarka!'}};
+export function makeHammers():THREE.Group{
+  const g=new THREE.Group(); const geo=cached('hammer',()=>[box(0x8a5a2a,[1.2,0,0],[1.6,.16,.16]),box(0xc9ced6,[2.2,0,0],[.6,.7,1.1]),box(0xffe040,[2.2,0,0],[.66,.2,1.16])]);
+  for(const a of [0,Math.PI]){ const h=mesh(geo,mat,false); h.rotation.y=a; g.add(h); }
+  g.position.y=1.1; return g;
+}
+export const PICKUP_INFO:Record<string,{c:number;name:string}>={hp:{c:0xff4060,name:'Apteczka (pierogi)'},ammo:{c:0xffc040,name:'Amunicja'},nitro:{c:0x40a0ff,name:'Paliwo na szarże'},bomb:{c:0xd040ff,name:'+1 Bombka'},shield:{c:0x40ffe0,name:'Tarcza z pokrywki'},quad:{c:0xa050ff,name:'Poczwórny chrzan!'},frenzy:{c:0xff8020,name:'Szał: bez przeładowania!'},slow:{c:0xc0f0ff,name:'Zamrażarka!'},mlot:{c:0xffe040,name:'RĘKA JAK MŁOT — motor bije sam!'}};
 export function makePickup(kind:string):THREE.Object3D{
   const info=PICKUP_INFO[kind]||PICKUP_INFO.ammo, c=info.c;
   const icon:Record<string,Part[]>={
     hp:[box(c,[0,0,0],[.72,.24,.24]),box(c,[0,0,0],[.24,.72,.24])],
     ammo:[cyl(c,[-.22,0,0],.11,.55),cyl(c,[.08,0,0],.11,.55),cyl(c,[.38,0,0],.11,.55),cone(0xb06020,[-.22,.38,0],.11,.2),cone(0xb06020,[.08,.38,0],.11,.2),cone(0xb06020,[.38,.38,0],.11,.2)],
+    mlot:[box(0x8a5a2a,[0,-.15,0],[.16,.8,.16]),box(c,[0,.35,0],[.85,.4,.4])],
     bomb:[ball(c,[0,-.06,0],.38),cyl(0xffd040,[0,.36,0],.13,.14),torus(0xffd040,[0,.48,0],.09)],
   };
   const g=new THREE.Group();

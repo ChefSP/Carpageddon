@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>CARPAGEDDON — panel właściciela</title>
+<style>
+body{margin:0;background:#0b0d18;color:#f4f2ea;font-family:system-ui,sans-serif;padding:16px;max-width:980px;margin:auto}h1{color:#ffc21c}h2{font-size:18px;margin-top:28px;border-bottom:1px solid #333a;padding-bottom:6px}
+input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #445;background:#161a2c;color:#fff}button{cursor:pointer}button:hover{border-color:#ffc21c}
+.tiles{display:flex;flex-wrap:wrap;gap:10px}.tile{background:#161a2c;border-radius:8px;padding:10px 16px;min-width:110px}.tile b{display:block;font-size:26px;color:#ffc21c}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid #2a2e44;text-align:left;white-space:nowrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.err{color:#ff8a80}
+</style></head><body>
+<h1>🐟 Panel właściciela</h1>
+<form id="login" class="row"><input type="password" id="pw" placeholder="Hasło właściciela" autocomplete="current-password"><button>Wejdź</button></form>
+<p class="err" id="err"></p>
+<main id="app" hidden>
+<div class="tiles" id="tiles"></div><p id="who"></p>
+<h2>Ogłoszenie w menu gry</h2><div class="row"><input id="news" maxlength="200" style="flex:1" placeholder="np. Nowa aktualizacja!"><button id="saveNews">Zapisz</button></div>
+<h2>Twoje linki w menu gry</h2><div id="links"></div><div class="row"><button id="addLink">+ Dodaj link</button><button id="saveLinks">Zapisz linki</button></div>
+<h2>Pokoje teraz</h2><div class="wrap"><table id="rooms"></table></div>
+<h2>Konta</h2><div class="wrap"><table id="users"></table></div>
+<h2>Ranking multiplayer <button id="clearScores">Wyczyść cały</button></h2><div class="wrap"><table id="scores"></table></div>
+</main>
+<script>
+let key='';const $=s=>document.querySelector(s);
+const el=(tag,text,on)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(on)e.onclick=on;return e};
+const row=(cells,head)=>{const tr=el('tr');for(const c of cells){const td=el(head?'th':'td');if(c instanceof Node)td.append(c);else td.textContent=c;tr.append(td)}return tr};
+async function api(path,data){const r=await fetch('/api/owner/'+path,{method:data?'POST':'GET',headers:{'x-owner-key':encodeURIComponent(key),'Content-Type':'application/json'},body:data&&JSON.stringify(data)});const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
+async function act(data){try{await api('action',data);await load()}catch(e){$('#err').textContent=e.message}}
+function linkRow(l={label:'',url:''}){const d=el('div');d.className='row';const a=el('input'),b=el('input');a.placeholder='Nazwa (np. Sudoku Duel)';a.value=l.label;b.placeholder='https://…';b.value=l.url;b.style.flex=1;d.append(a,b,el('button','Usuń',()=>d.remove()));$('#links').append(d)}
+let first=true;
+async function load(){const d=await api('overview');$('#app').hidden=false;$('#login').hidden=true;$('#err').textContent='';
+ const t=$('#tiles');t.replaceChildren();for(const [n,v] of [['Konta',d.accounts],['Online teraz',d.online],['Aktywni 24 h',d.day],['Aktywni 7 dni',d.week],['Wejścia',d.visits],['Rozegrane gry',d.games]]){const x=el('div',n);x.className='tile';x.prepend(el('b',v));t.append(x)}
+ $('#who').textContent='Teraz w grze: '+(d.onlineNames.join(', ')||'nikogo')+' · Baza: '+d.db;
+ if(first){first=false;$('#news').value=d.news;$('#links').replaceChildren();d.links.forEach(linkRow)}
+ $('#rooms').replaceChildren(row(['Kod','Gracze','Stan','Typ'],true),...d.rooms.map(r=>row([r.code,r.players.join(', '),r.playing?'gra':'poczekalnia',r.isPublic?'publiczny':'prywatny'])));
+ const day=ms=>new Date(ms).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'});
+ $('#users').replaceChildren(row(['Nick','Łuski','Karpie','Gry','Założone','Ostatnio',''],true),...d.users.map(u=>{const b=el('span');
+  b.append(el('button','± łuski',()=>{const n=prompt('Ile łusek dodać (minus = zabrać)?','500');if(n)act({do:'scales',key:u.key,amount:+n})}),
+   el('button','Nowe hasło',()=>{const p=prompt('Nowe hasło dla '+u.nick);if(p)act({do:'password',key:u.key,password:p})}),
+   el('button',u.banned?'Odblokuj':'Zablokuj',()=>act({do:'ban',key:u.key})),
+   el('button','Usuń',()=>{if(confirm('Usunąć konto '+u.nick+'? Tego nie da się cofnąć.'))act({do:'delete',key:u.key})}));
+  return row([u.nick+(u.banned?' ⛔':''),u.scales,u.kills,u.games,day(u.created),day(u.seen),b])}));
+ $('#scores').replaceChildren(row(['Nick','Punkty','Fala','Data',''],true),...d.scores.map((s,i)=>row([s.name,s.score,s.wave,s.date,el('button','Usuń',()=>act({do:'delScore',index:i}))])));
+}
+$('#login').onsubmit=e=>{e.preventDefault();key=$('#pw').value;load().then(()=>setInterval(()=>load().catch(()=>{}),15000)).catch(x=>$('#err').textContent=x.message)};
+$('#saveNews').onclick=()=>act({do:'news',news:$('#news').value});
+$('#addLink').onclick=()=>linkRow();
+$('#saveLinks').onclick=async()=>{await act({do:'links',links:[...$('#links').children].map(d=>({label:d.children[0].value,url:d.children[1].value}))});first=true;load()};
+$('#clearScores').onclick=()=>{if(confirm('Wyczyścić ranking?'))act({do:'clearScores'})};
+</script></body></html>

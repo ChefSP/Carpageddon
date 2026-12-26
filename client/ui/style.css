@@ -62,7 +62,16 @@ kbd{border:1px solid #888;border-bottom-width:3px;border-radius:4px;padding:0 6p
 .bar i{display:block;height:100%;width:100%}
 .bar.hp i{background:linear-gradient(#7cff6b,#1fae3a)}.bar.hp.low i{background:linear-gradient(#ff7a6b,#c01f1f)}
 .bar.nitro{height:8px}.bar.nitro i{background:linear-gradient(90deg,#2a7bff,#60e0ff)}
-#buffs{margin-top:6px;font-size:12px;color:#d9b3ff;min-height:16px}
+#buffs{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(640px,44vw)}
+#buffs span{background:var(--panel);border:2px solid var(--c);color:var(--c);border-radius:20px;padding:5px 14px;font:700 15px "Trebuchet MS",sans-serif;box-shadow:0 0 12px var(--c)}
+#buffs span.end{animation:blink .35s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+#buffglow{position:absolute;inset:0;opacity:0;transition:opacity .25s}
+.dmg.jump{color:#60ffb0;font-size:28px}
+.extras{position:absolute;right:18px;top:18px;display:flex;flex-direction:column;gap:8px;align-items:flex-end;max-width:min(340px,40vw)}
+.extras a,.extras .news{background:var(--panel);border:2px solid var(--line);border-radius:6px;padding:8px 14px;color:#fff;text-decoration:none;font-size:15px}
+.extras .news{border-color:var(--acc)}.extras a:hover{border-color:var(--acc)}
+input[type=password]{background:#11131f;border:2px solid var(--line);color:#fff;padding:9px 12px;font-size:17px;border-radius:4px;outline:none}
 #wname{font-size:14px;opacity:.85}#ammo{font-size:44px;font-family:Impact,sans-serif}#ammo small{font-size:20px;opacity:.6}
 #bombs{font-size:15px;color:#ff7ab0}
 #slots{display:flex;gap:4px;justify-content:flex-end;margin-top:6px}
@@ -95,3 +104,53 @@ kbd{border:1px solid #888;border-bottom-width:3px;border-radius:4px;padding:0 6p
 #perks .card{flex:1;background:var(--panel);cursor:pointer;text-align:center}
 #perks .card:hover{border-color:var(--acc);transform:translateY(-4px)}
 @media (max-width:1000px){.bl{width:200px}.br{min-width:180px}#ammo{font-size:30px}#players{top:110px}}
+
+/* cutscenka */
+#cine{position:fixed;inset:0;z-index:20;border-top:7vh solid #000;border-bottom:13vh solid #000;pointer-events:none}
+#cine p{position:absolute;left:0;right:0;bottom:-10.5vh;text-align:center;padding:0 130px 0 20px;font-size:clamp(14px,2.6vw,24px);font-weight:700;text-shadow:0 2px 4px #000}
+#cine button{position:absolute;right:14px;bottom:-10.5vh;pointer-events:auto;font-size:15px;padding:6px 14px}
+
+/* ---------- telefon ---------- */
+#touch,#rotate{display:none}
+canvas#game{touch-action:none}
+body.touch.playing #touch{display:block;position:fixed;inset:0;pointer-events:none;touch-action:none}
+#stickzone{position:absolute;left:0;bottom:0;width:38%;height:62%;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:100px;top:calc(100% - 100px);width:130px;height:130px;margin:-65px;border-radius:50%;border:3px solid #fff5;background:#0003;opacity:.65}
+#stick.on{opacity:1}
+#stick i{position:absolute;left:36px;top:36px;width:52px;height:52px;border-radius:50%;background:#fffa}
+.tb{position:absolute;pointer-events:auto;touch-action:none;border-radius:50%;width:66px;height:66px;padding:0;font-size:13px;opacity:.82;line-height:1.1}
+.tb.down{background:#4a4420;border-color:var(--acc)}
+button.tb:hover:not(:disabled){transform:none}
+.tb.jump{right:16px;bottom:20px;width:88px;height:88px;font-size:18px;border-color:#60ffb0}
+.tb.boost{right:116px;bottom:14px;width:76px;height:76px;border-color:#60e0ff}
+.tb.bomb{right:24px;bottom:120px;font-size:26px}
+.tb.weapon{right:104px;bottom:102px}
+.tb.back{right:204px;bottom:14px;width:56px;height:56px}
+.tb.auto{right:186px;bottom:82px;width:56px;height:56px;font-size:10px;border-color:var(--acc)}
+.tb.auto.off{border-color:var(--line);opacity:.45}
+.tb.pause{left:50%;margin-left:122px;top:6px;width:44px;height:44px}
+body.touch.playing canvas{cursor:default}
+body.touch .panel{padding:5px 9px}
+body.touch .tl{left:8px;top:8px;max-width:30vw}body.touch #lvl,body.touch #killc{font-size:11px}body.touch #wave{font-size:17px}
+body.touch .tr{right:8px;top:8px;min-width:110px}body.touch #score{font-size:22px}body.touch #combo{font-size:15px;min-height:0}
+body.touch .bl{left:50%;bottom:auto;top:6px;width:200px;transform:translateX(-50%)}
+body.touch .br{bottom:auto;top:84px;right:8px;min-width:0}body.touch #ammo{font-size:24px}body.touch #ammo small{font-size:13px}body.touch #wname,body.touch #bombs{font-size:11px}body.touch #slots{display:none}
+body.touch #bossbar{top:58px;width:44vw}body.touch #bossname{font-size:18px}body.touch .bar.boss{height:12px}
+body.touch #players{top:74px;left:8px}body.touch #players div{width:130px;font-size:11px}
+body.touch #buffs{bottom:6px;width:30vw}body.touch #buffs span{font-size:11px;padding:2px 8px}
+body.touch #toast{bottom:auto;top:34%;font-size:14px}
+body.touch #banner{top:24%;font-size:min(40px,6vw)}body.touch #banner small{font-size:13px}
+body.touch #perks{bottom:8px;width:min(640px,96vw)}body.touch #perks .card{padding:8px}body.touch #perks kbd{display:none}
+@media (orientation:portrait){body.touch.playing #rotate{display:flex;position:fixed;inset:0;z-index:40;background:#0b0d18ee;flex-direction:column;align-items:center;justify-content:center;font-size:22px;gap:14px}#rotate div{font-size:64px}}
+@media (max-height:560px){
+  .main{display:grid;grid-template-columns:auto auto;align-content:center;justify-content:start;column-gap:18px;row-gap:8px;padding:10px 26px;width:min(580px,100%)}
+  .main .logo,.main .sub{grid-column:1/-1}.logo{font-size:38px;line-height:1}.logo br{display:none}.sub{font-size:13px;margin:0 0 4px}
+  .main button{width:210px;font-size:17px;padding:9px 16px}
+  .foot div:not(.money){display:none}
+  .screen{top:6px;bottom:6px;width:min(980px,96vw)}.screen.side{width:min(460px,60vw);left:auto;right:6px}
+  .screen header{padding:6px 12px}.screen header h2{font-size:20px}.screen .body{padding:8px 12px}
+  button{font-size:15px;padding:8px 14px}
+  .modal{padding:12px 18px;gap:7px;max-height:96vh;overflow:auto}.modal h2{font-size:24px}.modal td{padding:2px 8px}
+  .extras{max-width:220px}.extras a,.extras .news{font-size:12px;padding:5px 9px}
+}
+body.touch .key{display:none}

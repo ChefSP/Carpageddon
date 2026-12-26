@@ -1,7 +1,7 @@
 import { GAS, Z_MAX, LEVELS, PERKS, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
 import { emptyInput, type Input, type Player } from '../types';
 import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount } from './core';
-import { stepPlayer, stepBullets } from './player';
+import { stepPlayer, stepBullets, summonStrong } from './player';
 import { stepEnemies, stepVehicles, stepThreats } from './enemies';
 import { spawnBoss, stepBoss } from './boss';
 
@@ -27,6 +27,7 @@ function startWave(w:World){
   if(s.waveNum>1) for(let i=0;i<3+s.waveNum;i++){ const t=pick(w,pool); if(ENEMIES[t].cost<=4) w.loose.push({type:t,at:rand(w,6,28)}); }
   if(w.rnd()<.3 || s.waveNum===2) w.loose.push({type:'zloty',at:rand(w,5,18)});
   emit(w,{k:'wave',a:s.waveNum,s:L.name});
+  if(s.waveNum>=3 && w.rnd()<.1) summonStrong(w);
 }
 
 function offerPerks(w:World){
@@ -115,11 +116,19 @@ function stepWorldObjects(w:World,dt:number){
       const r=kind==='klody'||kind==='bariera'?1.7:kind==='auto'||kind==='krowa'?1.4:kind==='pacholek'?.5:1.1;
       s.obstacles.push({id:w.nextId++,kind,x:rand(w,-ROAD_HALF+1,ROAD_HALF-1),z:55,r,h:kind==='krowa'||kind==='auto'?1.6:1,hp:40,vz:0,hitBy:[]}); }
   }
+  if(s.phase==='wave'){
+    w.wallT-=dt*(1+GAS.speed*s.gas);
+    if(w.wallT<=0){ w.wallT=rand(w,14,22); s.obstacles.push({id:w.nextId++,kind:'mur',x:0,z:58,r:1,h:1,hp:999,vz:0,hitBy:[]}); emit(w,{k:'msg',s:'SZLABAN NA CAŁĄ DROGĘ — SKACZ!'}); }
+  }
   for(const o of s.obstacles){
     o.z+=(o.vz-s.speed*(o.kind==='beczka'?.45:.75))*dt;
     for(const p of s.players){
       if(!p.alive||p.boosting||o.hitBy.includes(p.id)) continue;
-      if(Math.hypot(p.x-o.x,p.z-o.z)<o.r+.35 && p.y<o.h*.6){
+      const under=o.kind==='mur'?Math.abs(p.z-o.z)<.9:Math.hypot(p.x-o.x,p.z-o.z)<o.r+.35;
+      if(!under) continue;
+      if(p.y>=o.h*.6){ // czysty skok = punkty
+        o.hitBy.push(p.id); const pts=Math.round((o.kind==='mur'?400:150)*(1+GAS.score*s.gas)); p.score+=pts; emit(w,{k:'jumped',x:p.x,y:p.y,z:p.z,a:pts,p:p.id});
+      } else {
         o.hitBy.push(p.id);
         if(o.kind==='bloto'){ p.vx*=.15; p.slow=1.5; emit(w,{k:'splash',x:p.x,y:.3,z:p.z}); }
         else { hurtPlayer(w,p,o.kind==='pacholek'?4:o.kind==='dziura'?6:11,o); p.vy=o.kind==='dziura'?6:p.vy; emit(w,{k:'crash',x:o.x,y:.6,z:o.z}); if(o.kind==='pacholek'||o.kind==='beczka') o.z=-99; }
@@ -142,6 +151,7 @@ function stepWorldObjects(w:World,dt:number){
         if(u.kind==='shield') p.shield=8;
         if(u.kind==='quad') p.quad=9;
         if(u.kind==='frenzy') p.frenzy=8;
+        if(u.kind==='mlot') p.hammer=8;
         if(u.kind==='slow') for(const e of s.enemies) { e.vx*=.1; e.vz*=.1; e.cd+=4; }
         emit(w,{k:'pickup',x:u.x,y:1,z:u.z,p:p.id,s:u.kind});
         break;

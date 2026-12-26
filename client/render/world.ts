@@ -75,8 +75,45 @@ function makeProp(theme:string,i:number):{o:THREE.Object3D;x:number}{
   }
 }
 
+/* ---------- dalekie tło: żeby za poboczem nie było pustego pola ---------- */
+const FAR_P=80; // wzór powtarza się co tyle metrów, więc przewijanie nie ma szwów
+interface Layer { key:string; body:Part[]; glow?:Part[]; n:number; x0:number; x1:number; s0:number; s1:number; turn?:boolean; }
+const tower=(h:number,w:number,c:number,lit:number):{body:Part[];glow:Part[]}=>{ const glow:Part[]=[]; for(let y=2;y<h-1;y+=2.2) for(let z=-w/3;z<=w/3+.1;z+=w/3) if((Math.floor(y*5+z*3+h)&3)!==0){ glow.push(box(lit,[-w/2-.03,y,z],[.04,.9,.9])); glow.push(box(lit,[w/2+.03,y,z],[.04,.9,.9])); } return {body:[box(c,[0,h/2,0],[w,h,w])],glow}; };
+function farLayers(theme:string):Layer[]{
+  const trees=(n:number,x0:number,x1:number,s0=1,s1=2.1):Layer=>({key:'spr-s',body:spruce(true),n,x0,x1,s0,s1});
+  const homes=(n:number,x0:number,x1:number):Layer[]=>[0,1].map(i=>{ const h=house(i); return {key:'house'+i,body:h.body,glow:h.glow,n,x0,x1,s0:.9,s1:1.4,turn:true}; });
+  switch(theme){
+    case 'village': return [...homes(3,25,48),trees(18,27,60),trees(26,58,105,1.5,2.8)];
+    case 'forest': return [trees(34,24,45,1.1,2.2),trees(40,44,75,1.5,2.8),trees(30,74,115,2,3.4)];
+    case 'highway': return [...homes(1,42,70),trees(16,30,60,.9,1.8),trees(30,58,110,1.6,3)];
+    case 'city': return [0,1,2].map(i=>{ const t=tower([12,19,27][i],[6,7,8][i],[0x242a42,0x2e2440,0x1c2c3c][i],[0xffd870,0x70d8ff,0xff90d0][i]); return {key:'far-t'+i,...t,n:[8,6,5][i],x0:[25,38,55][i],x1:[38,58,100][i],s0:.9,s1:1.3}; });
+    case 'swamp': return [{key:'far-dead',body:[cyl(0x2e281c,[0,2.5,0],.35,5),cyl(0x2e281c,[.9,4,0],.16,2.4,[0,0,-.8]),cyl(0x2e281c,[-.8,3.4,0],.14,2,[0,0,.9])],n:22,x0:23,x1:60,s0:.8,s1:1.8},{key:'far-bush',body:[rock(0x2c4a2a,[0,1,0],2.2),rock(0x35582c,[1.6,.8,.5],1.6)],n:24,x0:28,x1:80,s0:.8,s1:2},trees(20,60,110,1.4,2.6)];
+    case 'factory': { const hall=tower(8,10,0x4a4448,0xffb050); return [{key:'far-hall',...hall,n:5,x0:30,x1:55,s0:.8,s1:1.3},{key:'far-chim',body:[cyl(0x5a3830,[0,8,0],1.3,16),cyl(0xc8c8c8,[0,14,0],1.36,.8)],n:5,x0:35,x1:90,s0:.8,s1:1.5},{key:'far-tank',body:[cyl(0x6a645a,[0,2.5,0],2.6,5),ball(0x7a746a,[0,5,0],[2.6,1.1,2.6])],n:8,x0:28,x1:80,s0:.9,s1:1.6}]; }
+    default: { const t=tower(16,6,0x2a2034,0xff40a0); return [{key:'far-keep',...t,n:6,x0:30,x1:80,s0:.8,s1:1.5},{key:'far-crag',body:[rock(0x241c34,[0,2,0],4),cone(0x1c1628,[1,6,0],2.5,7)],n:14,x0:28,x1:105,s0:.8,s1:2.4}]; }
+  }
+}
+function buildFar(theme:string){
+  const g=new THREE.Group(), o=new THREE.Object3D();
+  farLayers(theme).forEach((L,li)=>{
+    const meshes=[mesh(cached(L.key,()=>L.body)),...(L.glow?.length?[mesh(cached(L.key+':g',()=>L.glow!),glowMat,false)]:[])];
+    const reps=7, total=L.n*reps*2;
+    for(const m of meshes){
+      const im=new THREE.InstancedMesh(m.geometry,m.material,total); im.frustumCulled=false; let k=0;
+      for(const side of [-1,1]) for(let n=0;n<L.n;n++){
+        const r=(q:number)=>{ const v=Math.sin((li+1)*57.3+n*91.7+q*13.3+side*7.1)*43758.5453; return v-Math.floor(v); };
+        for(let p=0;p<reps;p++){
+          o.position.set(side*(L.x0+r(1)*(L.x1-L.x0)),0,-240+p*FAR_P+(n+r(2)*.8)*FAR_P/L.n); o.rotation.y=L.turn?side*-Math.PI/2+(r(3)-.5):r(3)*6.3; o.scale.setScalar(L.s0+r(4)*(L.s1-L.s0)); o.updateMatrix(); im.setMatrixAt(k++,o.matrix);
+        }
+      }
+      g.add(im);
+    }
+  });
+  return g;
+}
+
 export class Environment {
   root=new THREE.Group();
+  private far=new THREE.Group();
   private props:Prop[]=[]; private road:THREE.CanvasTexture; private ground:THREE.MeshStandardMaterial; private roadMat:THREE.MeshStandardMaterial; private snow:THREE.Points; private sky:THREE.Mesh; level=-1; roadMode:'front'|'always'|'never'='front'; private roll=0;
   constructor(private scene:THREE.Scene, readonly sun:THREE.DirectionalLight, readonly hemi:THREE.HemisphereLight){
     const c=document.createElement('canvas'); c.width=256; c.height=256; const x=c.getContext('2d')!;
@@ -102,6 +139,8 @@ export class Environment {
     this.sun.color.set(L.sun); this.sun.intensity=L.sunI; this.hemi.color.set(L.sky).lerp(new THREE.Color(0xffffff),.5); this.hemi.groundColor.set(L.ground); this.hemi.intensity=L.amb;
     this.sky.position.set(L.night?-45:55,L.night?38:30,160); (this.sky.material as THREE.MeshBasicMaterial).color.set(L.night?0xdfe8ff:0xffe6a0);
     this.root.clear(); this.props=[];
+    for(const m of this.far.children) (m as THREE.InstancedMesh).dispose();
+    this.far=buildFar(L.props); this.root.add(this.far);
     const count=L.props==='forest'?180:L.props==='city'?88:112;
     for(const side of [-1,1]) for(let n=0;n<count/2;n++){
       const {o,x}=makeProp(L.props,n*(side>0?1:1)+(side>0?0:101));
@@ -114,6 +153,7 @@ export class Environment {
   /** push: 0..1 — jak bardzo motocykl dociska do przedniej granicy. */
   update(dt:number,speed:number,focusZ:number,push=0){
     for(const p of this.props){ p.o.position.z-=speed*dt; if(p.o.position.z<Z0) p.o.position.z+=p.span; }
+    this.far.position.z=(this.far.position.z-speed*dt)%FAR_P;
     const want=this.roadMode==='always'?1:this.roadMode==='never'?0:push;
     this.roll+=(want-this.roll)*Math.min(1,dt*4); // łagodny rozruch i hamowanie asfaltu
     // w stronę kamery, w tempie przeszkód (0,75), żeby dziury nie ślizgały się po asfalcie

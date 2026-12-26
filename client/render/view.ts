@@ -7,7 +7,7 @@ import { ENEMIES, BOSSES, VEHICLES, LEVELS, Z_MAX } from '../../shared/data';
 import type { State, Ev } from '../../shared/types';
 import { Environment } from './world';
 import { Effects } from './fx';
-import { makeCarp, makeBoss, makeBike, makeVehicle, makeObstacle, makePickup, makeBar, flashMaterial, type Fish, type Bike, type Truck, PICKUP_INFO } from './models';
+import { makeCarp, makeBoss, makeBike, makeVehicle, makeObstacle, makePickup, makeBar, makeHammers, flashMaterial, type Fish, type Bike, type Truck, type HealthBar, PICKUP_INFO } from './models';
 
 export interface Label { x:number; y:number; text:string; cls:string; }
 const V=new THREE.Vector3();
@@ -15,7 +15,7 @@ const V=new THREE.Vector3();
 export class GameView {
   renderer:THREE.WebGLRenderer; scene=new THREE.Scene(); camera=new THREE.PerspectiveCamera(62,1,.5,400);
   env:Environment; fx:Effects; private composer:EffectComposer; private bloom:UnrealBloomPass; useBloom=true;
-  private enemies=new Map<number,Fish&{shadow?:boolean}>(); private vehicles=new Map<number,Truck>(); private players=new Map<number,Bike&{key:string;revive:THREE.Mesh;shield:THREE.Mesh}>();
+  private enemies=new Map<number,Fish&{shadow?:boolean}>(); private vehicles=new Map<number,Truck>(); private players=new Map<number,Bike&{key:string;revive:THREE.Mesh;shield:THREE.Mesh;hammers:THREE.Group}>();
   private pickups=new Map<number,THREE.Object3D>(); private obstacles=new Map<number,THREE.Object3D>(); private hazards=new Map<number,THREE.Mesh>(); private boss?:{id:number;fish:Fish;truck?:Truck};
   private bullets:THREE.InstancedMesh; private bigShots=new Map<number,THREE.Object3D>(); private wrecks:{o:THREE.Object3D;v:THREE.Vector3;spin:THREE.Vector3;life:number}[]=[];
   private laser:THREE.LineSegments; private marker:THREE.Mesh; private camPos=new THREE.Vector3(0,7,-12); private look=new THREE.Vector3(0,1,8); private sun:THREE.DirectionalLight;
@@ -41,6 +41,18 @@ export class GameView {
   private pixelCap=1.75;
   resize(){ const w=innerWidth,h=innerHeight, pr=Math.min(devicePixelRatio,this.pixelCap); this.renderer.setPixelRatio(pr); this.renderer.setSize(w,h); this.composer.setPixelRatio(pr); this.composer.setSize(w,h); this.camera.aspect=w/h; this.camera.updateProjectionMatrix(); }
   project(x:number,y:number,z:number){ V.set(x,y,z).project(this.camera); return {x:(V.x+1)/2*innerWidth, y:(1-V.y)/2*innerHeight, behind:V.z>1}; }
+
+  /** Automatyczne celowanie (telefon): najbliższy cel przed graczem, a przy patrzeniu w tył — za nim. */
+  autoAim(s:State,you:number):[number,number,number]|null{
+    const p=s.players.find(p=>p.id===you); if(!p) return null;
+    let best:[number,number,number]|null=null, bd=1e9; const back=this.lookBack?-1:1;
+    const test=(x:number,y:number,z:number,w:number)=>{ const dz=(z-p.z)*back; if(dz>60||dz<-8) return; const d=(Math.hypot(x-p.x,z-p.z)+(dz<0?15:0))*w; if(d<bd){ bd=d; best=[x,y,z]; } };
+    for(const e of s.enemies) test(e.x,e.y+.2,e.z,1);
+    for(const v of s.vehicles) test(v.x,1.8,v.z,1.6);
+    if(s.boss) test(s.boss.x,2.6,s.boss.z,1.3);
+    if(best){ this.marker.position.set(...(best as [number,number,number])); this.marker.lookAt(this.camera.position); this.marker.visible=true; }
+    return best;
+  }
 
   /** Punkt celowania: asysta na cel blisko kursora, inaczej płaszczyzna na wysokości ryby. */
   aim(mx:number,my:number,s:State):[number,number,number]{
@@ -84,6 +96,9 @@ export class GameView {
   }
   hideMenu(){ if(this.menuBike) this.menuBike.root.visible=false; this.camPos.set(0,9,-14); this.look.set(0,1,8); }
 
+  renderCine(c:{camera:THREE.PerspectiveCamera;scene:THREE.Scene;update(dt:number):void},dt:number){
+    c.camera.aspect=innerWidth/innerHeight; c.camera.updateProjectionMatrix(); c.update(dt); this.renderer.render(c.scene,c.camera);
+  }
   private draw(){ if(this.useBloom) this.composer.render(); else this.renderer.render(this.scene,this.camera); }
 
   handleEvents(events:Ev[],s:State){
@@ -129,7 +144,8 @@ export class GameView {
       const b=makeBike(p.bike,p.color);
       const revive=new THREE.Mesh(new THREE.TorusGeometry(1.6,.12,8,32),new THREE.MeshBasicMaterial({color:0x50ff80,toneMapped:false})); revive.rotation.x=Math.PI/2; revive.position.y=.15; b.root.add(revive);
       const shield=new THREE.Mesh(new THREE.IcosahedronGeometry(1.7,1),new THREE.MeshBasicMaterial({color:0x60ffe0,wireframe:true,transparent:true,opacity:.45})); shield.position.y=1; b.root.add(shield);
-      return {...b,key:'',revive,shield};
+      const hammers=makeHammers(); b.root.add(hammers);
+      return {...b,key:'',revive,shield,hammers};
     },o=>o.root,(o,p)=>{
       o.root.position.set(p.x,p.alive?p.y:.1,p.z);
       o.lean.rotation.z=p.alive?p.vx*.033:1.35; o.lean.rotation.x=-p.vy*.022; o.lean.position.y=p.alive?Math.sin(t*38+p.id)*.008:.1;
@@ -137,6 +153,7 @@ export class GameView {
       for(const w of o.wheels) w.rotation.x+=dt*s.speed*(p.alive?2.2:0);
       const dx=p.aimx-p.x, dz=p.aimz-p.z; o.gun.rotation.order='YXZ'; o.gun.rotation.y=Math.atan2(dx,dz)-o.root.rotation.y; o.gun.rotation.x=-Math.atan2(p.aimy-(p.y+1.5),Math.hypot(dx,dz));
       o.revive.visible=!p.alive; if(!p.alive) o.revive.scale.setScalar(1+Math.sin(t*6)*.08+p.revive*.6);
+      o.hammers.visible=p.hammer>0&&p.alive; o.hammers.rotation.y+=dt*11;
       o.shield.visible=p.shield>0; o.shield.rotation.y+=dt*2;
       o.lean.visible=!(p.inv>0&&p.alive&&Math.floor(t*14)%2===0);
       if(p.boosting){ for(let i=0;i<8;i++) this.fx.trail(p.x+(Math.random()-.5)*.9,p.y+.3+Math.random()*1.4,p.z-.6-i*.3,i%2?0xff8020:0x60b0ff,.24,.3); }
@@ -160,7 +177,12 @@ export class GameView {
     });
 
     let laserN=0; const lp=this.laser.geometry.attributes.position as THREE.BufferAttribute;
-    this.sync(this.enemies,s.enemies,e=>makeCarp(e.type),o=>o.root,(o,e)=>{
+    this.sync(this.enemies,s.enemies,e=>{ const f=makeCarp(e.type) as Fish&{bar?:HealthBar};
+      if(e.type==='dzwigar'){ const tir=makeVehicle('ciezarowka',2); tir.bar.root.visible=false; tir.root.position.set(0,-1.3,-10); f.root.add(tir.root);
+        const rope=new THREE.Mesh(new THREE.BoxGeometry(.14,.14,4.6),new THREE.MeshBasicMaterial({color:0x6a4a20})); rope.position.set(0,0,-3.6); f.root.add(rope);
+        f.bar=makeBar(4,0xffb020); f.root.add(f.bar.root); f.bar.root.position.y=5.4; }
+      return f; },o=>o.root,(o,e)=>{
+      const bar=(o as Fish&{bar?:HealthBar}).bar; if(bar){ bar.fill.scale.x=Math.max(.001,e.hp/e.maxHp); bar.root.quaternion.copy(o.root.quaternion).invert().multiply(camQ); }
       o.root.position.set(e.x,e.y,e.z);
       const target=s.players.find(p=>p.alive)&&s.players.reduce((a,b)=>Math.hypot(b.x-e.x,b.z-e.z)<Math.hypot(a.x-e.x,a.z-e.z)?b:a);
       if(target) o.root.rotation.y=Math.atan2(target.x-e.x,target.z-e.z);

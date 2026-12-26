@@ -1,6 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -9,6 +8,8 @@ import { createWorld, addPlayer, type World } from '../shared/sim/core';
 import { step, choosePerk } from '../shared/sim/step';
 import { emptyInput, type C2S, type S2C, type Input, type Loadout, type Mode, type Score, type Ev } from '../shared/types';
 import { packState } from '../shared/pack';
+import { openStore } from './store';
+import { makeApi } from './api';
 
 const PORT=+(process.env.PORT||3000);
 const HERE=path.dirname(fileURLToPath(import.meta.url));
@@ -16,11 +17,9 @@ const PUBLIC=path.resolve(HERE, process.env.PUBLIC_DIR||'../dist/public');
 const DATA=path.resolve(process.env.DATA_DIR||path.join(HERE,'../data'));
 const MAX_PLAYERS=4, TICK=60, SNAP_EVERY=3;
 
-/* ---------- ranking ---------- */
-let scores:Score[]=[];
-try{ scores=JSON.parse(readFileSync(path.join(DATA,'scores.json'),'utf8')); }catch{}
-async function saveScores(){ try{ await mkdir(DATA,{recursive:true}); await writeFile(path.join(DATA,'scores.json'),JSON.stringify(scores)); }catch(e){ console.error('Nie można zapisać rankingu',e); } }
-
+/* ---------- baza ---------- */
+const store=await openStore(DATA).catch(e=>{ console.error('Nie można otworzyć bazy (sprawdź DATABASE_URL):',e.message); process.exit(1); });
+let scores:Score[]=store.kv.scores||[];
 /* ---------- pokoje ---------- */
 interface Client { ws:WebSocket; id:number; room?:Room; loadout:Loadout; ready:boolean; input:Input; latch:{jump:boolean;bomb:boolean;reload:boolean;horn:boolean;boost:boolean}; msgs:number; }
 interface Room { code:string; isPublic:boolean; mode:Mode; level:number; clients:Client[]; world?:World; events:Ev[]; tick:number; recorded:boolean; }
@@ -64,8 +63,9 @@ function startGame(r:Room){
 }
 function finish(r:Room){
   const w=r.world!; r.recorded=true;
+  scores=[...(store.kv.scores||[])]; // właściciel mógł coś usunąć z panelu
   for(const p of w.s.players) if(p.score>0) scores.push({name:p.name,score:p.score,kills:p.kills,wave:w.s.waveNum,mode:r.mode,players:w.s.players.length,date:new Date().toISOString().slice(0,10)});
-  scores.sort((a,b)=>b.score-a.score); scores=scores.slice(0,100); saveScores();
+  scores.sort((a,b)=>b.score-a.score); scores=scores.slice(0,100); store.setKV('scores',scores).catch(e=>console.error('Ranking:',e.message));
 }
 
 function handle(c:Client,m:C2S){
@@ -74,7 +74,7 @@ function handle(c:Client,m:C2S){
     case 'join': { c.loadout=cleanLoadout(m.loadout); const r=rooms.get(String(m.code).toUpperCase().trim()); if(!r) send(c,{t:'error',msg:'Nie ma pokoju o takim kodzie.'}); else join(c,r); break; }
     case 'quick': { c.loadout=cleanLoadout(m.loadout); const r=[...rooms.values()].find(r=>r.isPublic&&r.clients.length<MAX_PLAYERS); if(r) join(c,r); else createRoom(c,true,'campaign',0); break; }
     case 'list': send(c,{t:'rooms',rooms:[...rooms.values()].filter(r=>r.isPublic&&r.clients.length<MAX_PLAYERS).slice(0,30).map(r=>({code:r.code,name:r.clients[0]?.loadout.name||'?',players:r.clients.length,max:MAX_PLAYERS,mode:r.mode,level:r.level,started:!!r.world}))}); break;
-    case 'scores': send(c,{t:'scores',scores:scores.slice(0,30)}); break;
+    case 'scores': send(c,{t:'scores',scores:(store.kv.scores||[]).slice(0,30)}); break;
     case 'ready': if(c.room&&!c.room.world){ c.ready=!!m.ready; lobby(c.room); } break;
     case 'settings': if(c.room&&!c.room.world&&c.room.clients[0]===c){ c.room.mode=cleanMode(m.mode); c.room.level=cleanLevel(m.level); lobby(c.room); } break;
     case 'start': { const r=c.room; if(!r||r.clients[0]!==c) break;
@@ -117,10 +117,13 @@ setInterval(()=>{
 
 /* ---------- HTTP + WebSocket ---------- */
 const MIME:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.png':'image/png'};
+const api=makeApi(store,{ rooms:()=>[...rooms.values()].map(r=>({code:r.code,players:r.clients.map(c=>c.loadout.name),playing:!!r.world,isPublic:r.isPublic})) });
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.url==='/healthz'){ res.writeHead(200); res.end('ok'); return; }
-    let url=decodeURIComponent((req.url||'/').split('?')[0]); if(url==='/') url='/index.html';
+    let url=decodeURIComponent((req.url||'/').split('?')[0]); if(url.startsWith('/api/')) return void api(req,res,url);
+    if(url==='/') url='/index.html';
+    if(url==='/owner') url='/owner.html';
     const file=path.join(PUBLIC,path.normalize(url));
     if(!file.startsWith(PUBLIC+path.sep)) throw new Error('403');
     const body=await readFile(file);
@@ -138,4 +141,4 @@ wss.on('connection',ws=>{
   const beat=setInterval(()=>{ if(!alive) return ws.terminate(); alive=false; ws.ping(); },30000);
   ws.on('close',()=>clearInterval(beat));
 });
-server.listen(PORT,'0.0.0.0',()=>console.log(`\n🐟 CARPAGEDDON działa: http://localhost:${PORT}\n   Znajomi w tej samej sieci: http://<twój-adres-IP>:${PORT}\n`));
+server.listen(PORT,'0.0.0.0',()=>console.log(`Baza: ${store.kind}, kont: ${store.users.size}\n\n🐟 CARPAGEDDON działa: http://localhost:${PORT}\n   Znajomi w tej samej sieci: http://<twój-adres-IP>:${PORT}\n`));

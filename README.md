@@ -13,21 +13,38 @@
 Otwórz http://localhost:3000 → MULTIPLAYER → załóż pokój i podaj znajomym 4-znakowy kod.
 
 - **Ta sama sieć Wi‑Fi:** znajomy otwiera `http://<twoje-IP>:3000` (zapora może zapytać o zgodę).
-- **Przez internet:** uruchom serwer na dowolnym hostingu Node z obsługą WebSocket albo wystaw port 3000 tunelem. Inny port: zmienna `PORT`. Ranking zapisuje się w `data/scores.json` (`DATA_DIR`).
+- **Przez internet:** uruchom serwer na dowolnym hostingu Node z obsługą WebSocket albo wystaw port 3000 tunelem. Inny port: zmienna `PORT`. Konta i ranking bez bazy zapisują się w `data/db.json` (`DATA_DIR`).
 
 ## Publiczny serwer na Render (gra z linku)
 1. Wrzuć zawartość tego folderu (bez `node_modules` i `dist`) do nowego repozytorium na GitHubie.
 2. W Render: **New → Blueprint** i wskaż to repozytorium. Ustawienia są w `render.yaml`.
 3. Po zbudowaniu dostaniesz adres `https://…onrender.com` — wyślij go znajomym.
 
-Darmowy plan usypia serwer po 15 minutach bez ruchu (pobudka trwa około minuty), a ranking zapisany w pliku znika przy każdym uśpieniu lub wdrożeniu.
+Darmowy plan usypia serwer po 15 minutach bez ruchu (pobudka trwa około minuty) i kasuje pliki — dlatego **konta i ranking potrzebują bazy**.
+
+## Baza danych i panel właściciela
+1. W [Neon](https://neon.com) załóż projekt (darmowy) i skopiuj *connection string* (`postgresql://…`).
+2. W Render: usługa carpageddon → **Environment** → dodaj:
+   - `DATABASE_URL` — ten connection string,
+   - `OWNER_PASSWORD` — Twoje długie hasło do panelu (min. 12 znaków).
+3. Zapisz i wdróż. W logach powinno być `Baza: Postgres`.
+
+Panel: `https://twoja-gra.onrender.com/owner.html` — liczba kont, kto online, wejścia i gry, pokoje, ogłoszenie i linki w menu, łuski, reset hasła, blokady, ranking.
+
+**Tych dwóch wartości nigdy nie wpisuj w kod ani na GitHuba.** Baza przechowuje nick, skrót hasła (scrypt) i postęp.
 
 ## Sterowanie
 WASD jazda · mysz celowanie i ogień · Spacja skok (przeskakuj przeszkody i fale uderzeniowe!) · Shift szarża (unik i taran, ładuje się sam i za zabicia) · G bombka ·
+**Telefon:** trzymaj poziomo; lewy kciuk jedzie, przyciski z prawej, strzela samo (dotknij celu, żeby celować ręcznie).
+
 1–6 / Q E / kółko broń · R przeładowanie · PPM lub C spojrzenie w tył · H klakson · Esc pauza
 
 ## Kody testowe (tylko solo)
-Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KASA, ODBLOKUJ. Gra z kodami nie zapisuje łupów ani rekordów.
+Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KASA, ODBLOKUJ, MLOT, SILACZ, FINAL. Gra z kodami nie zapisuje łupów ani rekordów.
+
+**Skoki:** przeskoczona przeszkoda daje punkty, a szlaban na całą drogę — więcej.
+
+**Rzadkości:** drop „Ręka jak młot” (motocykl bije sam) i mini-boss Karp Dźwigar.
 
 **Pełny gaz:** trzymaj W przy przednim limicie — świat przyspiesza, punkty rosną, przeszkody lecą szybciej.
 
@@ -50,7 +67,7 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 ## Architektura
     shared/data.ts    wszystkie bronie, karpie, bossowie, lokacje, ulepszenia
     shared/sim/       cała logika gry (bez grafiki) — ta sama dla solo i serwera
-    server/           pokoje, pętla 60 Hz, snapshoty 20 Hz, ranking
+    server/           pokoje, pętla 60 Hz, konta i panel (api.ts), baza (store.ts)
     client/net/       LocalSession / NetSession (predykcja motocykla + interpolacja)
     client/render/    modele proceduralne, sceneria, efekty
     client/audio/     syntezowane dźwięki i muzyka (WebAudio)
@@ -59,8 +76,7 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 Nowy karp: wpis w `ENEMIES`, zachowanie w `sim/enemies.ts`, dodatki wizualne w `render/models.ts`, potem dopisz go do `pool` lokacji.
 
 ## Znane ograniczenia
-- Tylko komputer z klawiaturą i myszą.
-- Brak kont i ponownego łączenia po zerwaniu sieci (można dołączyć jeszcze raz kodem, ale z zerowym wynikiem).
-- Postęp (łuski, zakupy) zapisuje się w przeglądarce, więc serwer ufa zgłoszonym ulepszeniom (w granicach limitów). Do publicznego rankingu trzeba by dodać konta.
-- Plik solo i gra z serwera mają osobne zapisy postępu.
-- Wszystkie modele i dźwięki powstają w kodzie. Biblioteki: three.js i ws (MIT).
+- Brak ponownego łączenia po zerwaniu sieci (można dołączyć jeszcze raz kodem, ale z zerowym wynikiem).
+- Postęp liczy gra w przeglądarce, więc ktoś obeznany może dopisać sobie łuski — przy grze ze znajomymi to nie przeszkadza.
+- Konta działają na stronie gry, nie w pliku solo.
+- Wszystkie modele i dźwięki powstają w kodzie. Biblioteki: three.js, ws i pg (MIT).

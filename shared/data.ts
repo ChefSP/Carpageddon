@@ -31,6 +31,7 @@ export const ENEMIES = {
   karpik:   {id:'karpik', name:'Karpik', hp:14, r:.45, speed:10, dmg:4, score:40, scale:.5, color:0xd9a520, belly:0xfff1a8, cost:.4, tip:'Mały, ale chodzi stadami.'},
   medyk:    {id:'medyk', name:'Karp Medyk', hp:70, r:.8, speed:6, dmg:6, score:300, scale:1, color:0xe8e8e8, belly:0xff6b6b, cost:3, tip:'Naprawia busy. Zdejmij go najpierw.'},
   mikolaj:  {id:'mikolaj', name:'Karp Mikołaj', hp:160, r:1.1, speed:6, dmg:22, score:600, scale:1.35, color:0xc81e1e, belly:0xffffff, cost:5, tip:'Rozdaje wybuchowe prezenty.'},
+  dzwigar:  {id:'dzwigar', name:'Karp Dźwigar', hp:1400, r:2.1, speed:6, dmg:24, score:4000, scale:2.6, color:0xb5653a, belly:0xf2c9a0, cost:0, tip:'Rzadki gość. Ciągnie TIR-a na linie. Kule przeskakuj.'},
   zloty:    {id:'zloty', name:'Złoty Karp', hp:120, r:.8, speed:9, dmg:0, score:1500, scale:1, color:0xffc800, belly:0xfff59a, cost:0, tip:'Spełnia życzenia. Po swojemu: trzeba go zastrzelić.'},
 } satisfies Record<string,EnemyDef>;
 export type EnemyType = keyof typeof ENEMIES;
@@ -111,6 +112,7 @@ export const ACHIEVEMENTS = [
   {id:'boss', name:'Wielka Ryba', desc:'Pokonaj bossa', check:(s:Stats)=>s.bosses>=1},
   {id:'combo', name:'Rozkręcony', desc:'Combo ×30', check:(s:Stats)=>s.bestCombo>=30},
   {id:'gold', name:'Trzy Życzenia', desc:'Upoluj Złotego Karpia', check:(s:Stats)=>s.gold>=1},
+  {id:'strong', name:'Zawody Siłaczy', desc:'Pokonaj Karpia Dźwigara', check:(s:Stats)=>(s.strong||0)>=1},
   {id:'king', name:'Uratowane Święta', desc:'Pokonaj Króla Karpi', check:(s:Stats)=>s.king>=1},
 ];
-export interface Stats { kills:number; vehicles:number; bosses:number; bestCombo:number; gold:number; king:number; games:number; }
+export interface Stats { kills:number; vehicles:number; bosses:number; bestCombo:number; gold:number; king:number; games:number; strong?:number; }

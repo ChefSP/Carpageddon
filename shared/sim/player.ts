@@ -1,6 +1,6 @@
 import { DASH, WEAPONS, BIKES, ENEMIES, BOSSES, VEHICLES, ROAD_HALF, Z_MIN, Z_MAX, DASH_OVER } from '../data';
 import type { Input, Player } from '../types';
-import { World, clamp, rand, emit, perkCount, magSize, damageEnemy, damageVehicle, damageBoss, explode } from './core';
+import { World, clamp, rand, emit, perkCount, magSize, damageEnemy, damageVehicle, damageBoss, explode, spawnEnemy } from './core';
 
 /** Fizyka motocykla — wspólna dla serwera i predykcji po stronie klienta. */
 export function moveBike(p:Player,i:Input,dt:number){
@@ -30,17 +30,22 @@ export function moveBike(p:Player,i:Input,dt:number){
 }
 
 export function stepPlayer(w:World,p:Player,i:Input,dt:number){
-  for(const k of ['inv','quad','shield','frenzy','slow','hornT','bombT'] as const) p[k]=Math.max(0,p[k]-dt);
+  for(const k of ['inv','quad','shield','frenzy','slow','hammer','honkT','hornT','bombT'] as const) p[k]=Math.max(0,p[k]-dt);
   if(p.comboT>0){ p.comboT-=dt; if(p.comboT<=0) p.combo=0; }
   const jumped=i.jump&&p.y<=0&&p.alive;
   const wasDashing=p.dashT>0;
   moveBike(p,i,dt);
   if(!wasDashing && p.boosting){ p.ram=[]; p.inv=Math.max(p.inv,DASH.time+.18); emit(w,{k:'dash',x:p.x,y:.5,z:p.z,p:p.id}); }
   if(p.boosting) ram(w,p);
+  // „ręka jak młot”: motocykl sam obija wszystko dookoła, każdy cel co 0,4 s
+  if(p.hammer>0){ p.hammerT-=dt; if(p.hammerT<=0){ p.hammerT=.4; p.ram=[]; } ram(w,p,.8); }
   if(jumped) emit(w,{k:'jump',x:p.x,y:0,z:p.z,p:p.id});
   if(!p.alive){ p.firing=false; return; }
   p.aimx=i.ax; p.aimy=i.ay; p.aimz=i.az;
-  if(i.horn && p.hornT<=0){ p.hornT=1.2; emit(w,{k:'horn',x:p.x,y:1,z:p.z,p:p.id}); }
+  if(i.horn && p.hornT<=0){ p.hornT=1.2; emit(w,{k:'horn',x:p.x,y:1,z:p.z,p:p.id});
+    // sekret: 5 klaksonów pod rząd wywołuje Dźwigara
+    p.honks=p.honkT>0?p.honks+1:1; p.honkT=2.5;
+    if(p.honks>=5){ p.honks=0; summonStrong(w); } }
   const wi=p.weapons.includes(i.weapon)?i.weapon:p.weapon;
   if(wi!==p.weapon){ p.weapon=wi; p.reloadT=0; p.fireT=Math.max(p.fireT,.2); p.spin=0; emit(w,{k:'switch',p:p.id}); }
   const def=WEAPONS[p.weapon];
@@ -76,9 +81,18 @@ export function stepPlayer(w:World,p:Player,i:Input,dt:number){
   }
 }
 
+export function summonStrong(w:World,force=false){
+  const s=w.s;
+  if(!force && (s.phase!=='wave'||w.strongLevel===s.level)) return false;
+  if(s.enemies.some(e=>e.type==='dzwigar')) return false;
+  w.strongLevel=s.level; const e=spawnEnemy(w,'dzwigar',0,1.5,45);
+  e.hp=e.maxHp=Math.round(e.maxHp*(1+.6*(s.players.length-1)));
+  emit(w,{k:'strong'}); return true;
+}
+
 /** Taran: każdy cel obrywa tylko raz na szarżę. */
-function ram(w:World,p:Player){
-  const m=damageMult(p);
+function ram(w:World,p:Player,k=1){
+  const m=damageMult(p)*k;
   for(const e of [...w.s.enemies]) if(!p.ram.includes(e.id) && Math.hypot(e.x-p.x,e.z-p.z)<ENEMIES[e.type].r+1.4 && e.y<p.y+4){ p.ram.push(e.id); e.vx+=(e.x-p.x)*6; e.vy+=8; damageEnemy(w,e,DASH.enemy*m,p.id); }
   for(const v of w.s.vehicles){ const d=VEHICLES[v.type]; if(!p.ram.includes(v.id) && Math.abs(v.x-p.x)<d.w/2+1 && Math.abs(v.z-p.z)<d.l/2+1.2){ p.ram.push(v.id); damageVehicle(w,v,DASH.vehicle*m,p.id); emit(w,{k:'crash',x:p.x,y:1,z:p.z}); } }
   const b=w.s.boss; if(b && !p.ram.includes(b.id) && Math.hypot(b.x-p.x,b.z-p.z)<BOSSES[b.type].r+1.2){ p.ram.push(b.id); damageBoss(w,DASH.boss*m,p.id); }
@@ -142,7 +156,7 @@ export function stepBullets(w:World,dt:number){
       let inside=false; for(let n=1;n<=3&&!inside;n++){ const t=n/3, x=px+sx*t,y=py+sy*t,z=pz+sz*t; inside=Math.abs(x-v.x)<d.w/2+.15&&Math.abs(z-v.z)<d.l/2+.15&&y<d.h+.4&&y>0; }
       if(inside){ if(!impact()){ damageVehicle(w,v,b.dmg,b.owner); b.life=0; } break; }
     }
-    if(b.life>0) for(const o of s.obstacles){ if(o.kind==='dziura'||o.kind==='bloto') continue; if(near(o.x,.7,o.z,o.r)){ if(!impact()){ b.life=0; if(o.kind==='beczka'){ o.hp-=b.dmg; if(o.hp<=0){ o.z=-99; explode(w,o.x,1,o.z===-99?b.z:o.z,5,180,b.owner); } } } break; } }
+    if(b.life>0) for(const o of s.obstacles){ if(o.kind==='dziura'||o.kind==='bloto'||o.kind==='mur') continue; if(near(o.x,.7,o.z,o.r)){ if(!impact()){ b.life=0; if(o.kind==='beczka'){ o.hp-=b.dmg; if(o.hp<=0){ o.z=-99; explode(w,o.x,1,o.z===-99?b.z:o.z,5,180,b.owner); } } } break; } }
     if(b.life>0 && b.y<0){ b.y=0; if(!impact()) b.life=0; }
     if(b.kind==='bombka' && b.life<=0 && b.splash && b.y>0) explode(w,b.x,b.y,b.z,b.splash,b.dmg,b.owner);
   }

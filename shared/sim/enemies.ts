@@ -67,6 +67,14 @@ export function stepEnemies(w:World,dt:number){
           if(v){ toward(v.x+Math.sin(e.t*2)*2,v.z,spd*2,3); if(Math.hypot(v.x-e.x,v.z-e.z)<5){ v.hp=Math.min(v.maxHp,v.hp+28*dt); if(e.cd<=0){ e.cd=.5; emit(w,{k:'heal',x:v.x,y:3,z:v.z}); } } }
           else toward(p.x,p.z,spd);
           break; }
+        case 'dzwigar':
+          toward(Math.sin(e.t*.6)*5,p.z+14,spd,1.5);
+          if(e.cd<=0){
+            e.state++; e.cd=2.2;
+            if(e.state%2){ hazard(w,'circle',p.x+p.vx*.4,p.z+p.vz*.3,3,1.3,d.dmg); emit(w,{k:'throw',x:e.x,y:e.y+2,z:e.z}); }
+            else { s.obstacles.push({id:w.nextId++,kind:'kula',x:clamp(p.x+rand(w,-1,1),-7.5,7.5),z:e.z-3,r:1.1,h:1.5,hp:999,vz:-7,hitBy:[]}); emit(w,{k:'slam',x:e.x,y:0,z:e.z}); }
+          }
+          break;
         case 'mutant':
           if(e.y<=ground+.05){
             if(e.state===1){ e.state=0; hazard(w,'ring',e.x,e.z,9,0,16,0,.7); emit(w,{k:'slam',x:e.x,y:0,z:e.z}); e.cd=1.2; e.vx=e.vz=0; }
