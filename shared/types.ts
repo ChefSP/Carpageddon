@@ -22,7 +22,7 @@ export interface Hazard { id:number; kind:'circle'|'ring'|'beam'; x:number; z:nu
 export interface Ev { k:string; x?:number; y?:number; z?:number; a?:number; b?:number; c?:number; s?:string; p?:number; }
 export interface State {
   t:number; mode:Mode; level:number; wave:number; waveNum:number; phase:'intro'|'wave'|'break'|'boss'|'clear'|'over'|'win'; phaseT:number;
-  dist:number; speed:number; totalKills:number; difficulty:number;
+  dist:number; speed:number; gas:number; totalKills:number; difficulty:number;
   players:Player[]; enemies:Enemy[]; vehicles:Vehicle[]; boss:Boss|null; bullets:Bullet[]; pickups:Pickup[]; obstacles:Obstacle[]; hazards:Hazard[];
 }
 export interface RoomInfo { code:string; name:string; players:number; max:number; mode:Mode; level:number; started:boolean; }

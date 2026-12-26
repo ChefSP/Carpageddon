@@ -29,6 +29,8 @@ WASD jazda · mysz celowanie i ogień · Spacja skok (przeskakuj przeszkody i fa
 ## Kody testowe (tylko solo)
 Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KASA, ODBLOKUJ. Gra z kodami nie zapisuje łupów ani rekordów.
 
+**Pełny gaz:** trzymaj W przy przednim limicie — świat przyspiesza, punkty rosną, przeszkody lecą szybciej.
+
 ## Co jest w grze
 - **Tryby:** Droga do Piekła (7 lokacji, 4 bossów), Niekończąca Wigilia, Parada Bossów (po pokonaniu pierwszego bossa). Co-op do 4 graczy.
 - **13 rodzajów karpi**, 3 typy pojazdów, **4 bossów po 3 fazy**, 6 broni i bombki.

@@ -15,3 +15,9 @@ console.log('DASH OK');
 // szarża przebija przedni limit, a potem motocykl wraca
 p.z=16; p.boost=100; go(false,1); go(true,14); assert.ok(p.z>21,'przebicie limitu: '+p.z); go(false,180); assert.ok(Math.abs(p.z-16)<.1,'powrót: '+p.z);
 console.log('SCIANA OK');
+// pełny gaz: świat przyspiesza tylko przy trzymanym W na limicie
+w.rnd=()=>.99; const gas=(sz:number,n:number)=>{ for(let k=0;k<n;k++) step(w,new Map([[1,{...emptyInput(),sz}]]),1/60); };
+p.hp=p.maxHp; p.inv=999; w.s.enemies=[]; w.s.vehicles=[]; w.s.phase='intro'; w.s.phaseT=999;
+gas(0,200); const v0=w.s.speed; p.z=16; gas(1,200); assert.ok(w.s.gas>.95&&w.s.speed>v0*1.5,'gaz: '+w.s.gas+' '+w.s.speed);
+gas(0,200); assert.ok(w.s.gas===0&&Math.abs(w.s.speed-v0)<.5,'powrót prędkości: '+w.s.speed);
+console.log('GAZ OK');

@@ -231,7 +231,9 @@ export class GameView {
       const wide=s.boss?1.5:0;
       this.camPos.lerp(V.set(me.x*.62,8.6+wide,me.z-back*(11.5+wide+boost)),1-Math.exp(-dt*(this.lookBack?14:7)));
       this.look.lerp(V.set(me.x*.75,.6,me.z+back*8),1-Math.exp(-dt*(this.lookBack?14:8)));
-      const fov=62+boost*9+push*4; if(Math.abs(this.camera.fov-fov)>.1){ this.camera.fov+=(fov-this.camera.fov)*Math.min(1,dt*5); this.camera.updateProjectionMatrix(); }
+      const fov=62+boost*9+push*4+s.gas*8;
+      // smugi wiatru przy pełnym gazie
+      if(s.gas>.4&&Math.random()<s.gas*dt*60){ const side=Math.random()<.5?-1:1; this.fx.trail(me.x+side*(2+Math.random()*5),.5+Math.random()*4,me.z+8+Math.random()*14,0xdff4ff,.09,.35); } if(Math.abs(this.camera.fov-fov)>.1){ this.camera.fov+=(fov-this.camera.fov)*Math.min(1,dt*5); this.camera.updateProjectionMatrix(); }
     }
     this.camera.position.copy(this.camPos); const sh=this.fx.shake**2*.7*this.shakeScale; this.camera.position.x+=(Math.random()-.5)*sh; this.camera.position.y+=(Math.random()-.5)*sh;
     this.camera.lookAt(this.look);

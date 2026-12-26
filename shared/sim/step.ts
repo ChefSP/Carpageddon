@@ -1,4 +1,4 @@
-import { LEVELS, PERKS, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
+import { GAS, Z_MAX, LEVELS, PERKS, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
 import { emptyInput, type Input, type Player } from '../types';
 import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount } from './core';
 import { stepPlayer, stepBullets } from './player';
@@ -110,7 +110,7 @@ function director(w:World,dt:number){
 function stepWorldObjects(w:World,dt:number){
   const s=w.s, L=LEVELS[s.level];
   if(s.phase==='wave'){
-    w.obstacleT-=dt;
+    w.obstacleT-=dt*(1+GAS.speed*s.gas); // szybsza jazda = gęściej na drodze
     if(w.obstacleT<=0){ w.obstacleT=rand(w,.6,1.4)/L.obstacleRate*(s.waveNum<3?1.5:1); const kind=pick(w,L.obstacles);
       const r=kind==='klody'||kind==='bariera'?1.7:kind==='auto'||kind==='krowa'?1.4:kind==='pacholek'?.5:1.1;
       s.obstacles.push({id:w.nextId++,kind,x:rand(w,-ROAD_HALF+1,ROAD_HALF-1),z:55,r,h:kind==='krowa'||kind==='auto'?1.6:1,hp:40,vz:0,hitBy:[]}); }
@@ -172,7 +172,13 @@ export function step(w:World,inputs:Map<number,Input>,dt:number){
   const s=w.s;
   if(s.phase==='over'||s.phase==='win') return;
   s.t+=dt;
-  s.speed+=(LEVELS[s.level].speed-s.speed)*dt; s.dist+=s.speed*dt;
+  // PEŁNY GAZ: kto trzyma W przy przednim limicie, ten ciągnie cały świat (w co-opie liczy się średnia drużyny)
+  const alive=alivePlayers(w);
+  const pushing=alive.filter(p=>(inputs.get(p.id)?.sz??0)>.5 && p.z>=Z_MAX-.4).length;
+  s.gas+=((alive.length?pushing/alive.length:0)-s.gas)*Math.min(1,dt*GAS.ramp);
+  if(s.gas<.005) s.gas=0;
+  s.speed+=(LEVELS[s.level].speed*(1+GAS.speed*s.gas)-s.speed)*Math.min(1,dt*3); s.dist+=s.speed*dt;
+  if(s.gas>.5 && (s.phase==='wave'||s.phase==='boss') && Math.floor(s.t*2)!==Math.floor((s.t-dt)*2)) for(const p of alive) p.score+=Math.round(GAS.perSec*s.gas/2);
   for(const p of s.players) stepPlayer(w,p,inputs.get(p.id)||emptyInput(),dt);
   director(w,dt);
   stepVehicles(w,dt);

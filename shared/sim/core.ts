@@ -1,4 +1,4 @@
-import { DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, type EnemyType, type VehicleType } from '../data';
+import { GAS, DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, type EnemyType, type VehicleType } from '../data';
 import type { State, Player, Enemy, Vehicle, Ev, Mode, Loadout } from '../types';
 
 export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; rnd:()=>number; bossIdx:number; }
@@ -18,7 +18,7 @@ export function createWorld(mode:Mode, level:number, seed=Date.now()):World{
   let a=seed>>>0;
   const rnd=()=>{ a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
   return { rnd, events:[], nextId:1, queue:[], loose:[], obstacleT:4, bossIdx:0,
-    s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, totalKills:0, difficulty:1,
+    s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1,
       players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[] } };
 }
 
@@ -82,7 +82,7 @@ export function damageEnemy(w:World,e:Enemy,dmg:number,owner:number,crit=false){
   emit(w,{k:'die',x:e.x,y:e.y,z:e.z,s:e.type,p:owner});
   w.s.totalKills++;
   if(p){
-    p.kills++; addScore(p,d.score); p.boost=Math.min(p.boostMax,p.boost+DASH.perKill); p.scales+=Math.max(1,Math.round(d.cost));
+    p.kills++; addScore(p,d.score*(1+GAS.score*w.s.gas)); p.boost=Math.min(p.boostMax,p.boost+DASH.perKill); p.scales+=Math.max(1,Math.round(d.cost));
     if(p.alive) p.hp=Math.min(p.maxHp,p.hp+1.5*perkCount(p,'vamp'));
     if(e.type==='zloty'){ p.gold++; wish(w,p,e); }
     else if(perkCount(p,'explode') && w.rnd()<.18*perkCount(p,'explode')) explode(w,e.x,e.y,e.z,3.5,70,owner);
@@ -107,7 +107,7 @@ export function damageVehicle(w:World,v:Vehicle,dmg:number,owner:number){
   emit(w,{k:'vhit',x:v.x,y:2,z:v.z,a:Math.round(dmg),p:owner});
   if(v.hp>0) return;
   emit(w,{k:'vexplode',x:v.x,y:1.5,z:v.z,s:v.type,a:v.id});
-  if(p){ p.vkills++; addScore(p,VEHICLES[v.type].score); p.scales+=12; }
+  if(p){ p.vkills++; addScore(p,VEHICLES[v.type].score*(1+GAS.score*w.s.gas)); p.scales+=12; }
   // ocalali pasażerowie wylatują na wszystkie strony
   for(let i=0;i<Math.min(3,v.cargo);i++){ const e=spawnEnemy(w,pick(w,v.pool),v.x,2.5,v.z); e.vx=rand(w,-8,8); e.vy=rand(w,7,12); e.vz=rand(w,-5,8); e.hp*=.5; }
   dropPickup(w,v.x,v.z); if(v.type==='ciezarowka') dropPickup(w,v.x+1.5,v.z+2);

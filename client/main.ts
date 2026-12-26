@@ -1,4 +1,4 @@
-import { DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost } from '../shared/data';
+import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost } from '../shared/data';
 import { emptyInput, type Input, type State, type Ev, type Mode, type S2C, type RoomInfo, type Score } from '../shared/types';
 import { WAVES_PER_LEVEL } from '../shared/sim/step';
 import { GameView } from './render/view';
@@ -104,7 +104,7 @@ function modeCards(cur:Mode,curLevel:number,host:boolean){
   return `<div class="grid">${(Object.keys(modeNames) as Mode[]).map(m=>{ const lock=m==='bossrush'&&rushLocked; return `<div class="card ${cur===m?'sel':''} ${lock?'lock':host?'click':''}" ${lock||!host?'':`data-mode="${m}"`}><h3>${modeNames[m]}</h3><p>${lock?'🔒 Pokonaj pierwszego bossa.':desc[m]}</p></div>`; }).join('')}</div>
   ${cur==='campaign'?`<h4>Start od lokacji</h4><div class="row">${LEVELS.map((l,i)=>`<button ${i>save.level||!host?'disabled':''} class="${curLevel===i?'sel':''}" data-level="${i}">${i>save.level?'🔒 ':''}${i+1}. ${l.name}</button>`).join('')}</div>`:''}`;
 }
-const controls=`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza · <kbd>&#96;</kbd> kody</div>`;
+const controls=`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>W</kbd> przy limicie: pełny gaz · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza · <kbd>&#96;</kbd> kody</div>`;
 
 function render(){
   if(session){ return renderOverlay(); }
@@ -249,7 +249,7 @@ function renderOverlay(){
 let gotAch:string[]=[];
 
 /* ================= HUD ================= */
-let heartT=0;
+let heartT=0, gasOn=false;
 let bannerT=0, introLevel=-1, shownPerks='';
 function banner(title:string,sub='',dur=2.6){ const b=$('#banner'); b.innerHTML=`${esc(title)}<small>${esc(sub)}</small>`; b.classList.add('show'); bannerT=dur; }
 function toast(t:string){ const d=document.createElement('div'); d.textContent=t; $('#toast').appendChild(d); setTimeout(()=>d.remove(),2600); while($('#toast').children.length>3) $('#toast').firstChild!.remove(); }
@@ -294,7 +294,8 @@ function hud(s:State,dt:number){
   const hpK=p.hp/p.maxHp, low=p.alive&&hpK<.35&&s.phase!=='over', lh=$('#lowhp');
   lh.classList.toggle('on',low); lh.style.opacity=low?String(Math.min(1,.45+(.35-hpK)*2)):'0';
   if(low&&!paused&&(heartT-=dt)<=0){ heartT=.9; audio.play('heart'); }
-  $('#buffs').textContent=[p.quad>0&&`×4 OBRAŻEŃ ${Math.ceil(p.quad)}s`,p.frenzy>0&&`SZAŁ ${Math.ceil(p.frenzy)}s`,p.shield>0&&`TARCZA ${Math.ceil(p.shield)}s`,p.lives>0&&`sianko ×${p.lives}`].filter(Boolean).join(' · ');
+  $('#buffs').textContent=[s.gas>.2&&`PEŁNY GAZ · punkty ×${(1+GAS.score*s.gas).toFixed(1)}`,p.quad>0&&`×4 OBRAŻEŃ ${Math.ceil(p.quad)}s`,p.frenzy>0&&`SZAŁ ${Math.ceil(p.frenzy)}s`,p.shield>0&&`TARCZA ${Math.ceil(p.shield)}s`,p.lives>0&&`sianko ×${p.lives}`].filter(Boolean).join(' · ');
+  if(s.gas>.5&&!gasOn){ gasOn=true; audio.play('gas'); toast('PEŁNY GAZ!'); } else if(s.gas<.2) gasOn=false;
   const w=WEAPONS[p.weapon], res=p.res[p.weapon];
   $('#wname').textContent=w.name;
   $('#ammo').innerHTML=p.reloadT>0?'<small>PRZEŁADOWANIE…</small>':`${p.frenzy>0?'∞':p.mag[p.weapon]} <small>/ ${isFinite(res)&&res>=0?res:'∞'}</small>`;

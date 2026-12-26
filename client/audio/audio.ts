@@ -46,6 +46,7 @@ export class AudioSys {
       case 'reload': this.hiss(.04,.3,3000,'highpass'); this.hiss(.05,.35,2000,'highpass',this.sfxG,t+.18); break;
       case 'switch': this.tone('square',900,600,.04,.12); break;
       case 'dash': this.hiss(.35,.7,4200,'bandpass'); this.tone('sawtooth',160,620,.22,.25); break;
+      case 'gas': this.tone('sawtooth',70,240,.7,.35); this.hiss(.8,.4,2500,'bandpass'); break;
       case 'heart': this.tone('sine',75,40,.14,.9); this.tone('sine',68,38,.14,.7,this.sfxG,t+.18); break;
       case 'jump': this.tone('square',180,420,.18,.16); break;
       case 'horn': this.tone('square',370,365,.45,.3); this.tone('square',466,460,.45,.3); break;
