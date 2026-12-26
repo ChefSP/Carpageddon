@@ -7,7 +7,8 @@ import { PICKUP_INFO } from './render/models';
 import { AudioSys } from './audio/audio';
 import { LocalSession, NetSession, Connection, type Session } from './net/session';
 import { runCheat, CHEAT_HELP } from './ui/cheats';
-import { loadSave, persist, loadout, checkAchievements } from './ui/save';
+import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart } from './ui/save';
+import { CHANGELOG } from '../shared/changelog';
 import { Account } from './ui/account';
 import { touch, isTouch, initTouch, resetTouch, goFullscreen } from './ui/touch';
 
@@ -112,7 +113,13 @@ function alertBox(t:string){ const d=document.createElement('div'); d.className=
 
 /* ================= MENU ================= */
 const menu=$('#menu');
-function show(name:string){ screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); }
+function seenVersion(){ try{ return localStorage.getItem('carp.seen'); }catch{ return null; } }
+function rebirthCard(){
+  const r=save.rebirth, ok=canRebirth(save), n=r+1;
+  return `<div class="card ${ok?'sel':''}" style="margin-bottom:12px"><h3>☠ Odrodzenie ${r?`— poziom ${r}`:''}</h3><p>Zaczynasz od zera (łuski, motocykle, broń, ulepszenia, lokacje). Zostają osiągnięcia, statystyki i lakier. Na poziomie ${n}: karpie i bossowie +${35*n}% życia, biją o ${20*n}% mocniej, a łuski z gry +${25*n}%.</p>
+    <button data-act="rebirth" ${ok?'':'disabled'}>${r>=10?'Maksymalny poziom':ok?'Odródź się':'🔒 Pokonaj Króla Karpi'}</button></div>`;
+}
+function show(name:string){ if(name==='changelog'){ try{ localStorage.setItem('carp.seen',CHANGELOG[0].v); }catch{} } screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); }
 const header=(title:string,back='main',extra='')=>`<header><button data-go="${back}">← Wróć</button><h2>${title}</h2><div>${extra||`<span class="money">🐟 ${save.scales} łusek</span>`}</div></header>`;
 const modeNames:Record<Mode,string>={campaign:'Droga do Piekła',endless:'Niekończąca Wigilia',bossrush:'Parada Bossów'};
 function modeCards(cur:Mode,curLevel:number,host:boolean){
@@ -128,25 +135,25 @@ function render(){
   const S=save;
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
     <button class="primary" data-go="play">▶ PLAY</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
-    ${account.news||account.links.length?`<div class="extras">${account.news?`<div class="news">📣 ${esc(account.news)}</div>`:''}${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>`:''}
-    <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}</div>${controls}</div>`;
+    <div class="extras"><button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.news?`<div class="news">📣 ${esc(account.news)}</div>`:''}${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
   else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}
     <div class="row" style="margin-top:20px"><button class="primary" data-act="solo" style="font-size:28px">▶ ODPAL SILNIK</button></div><p style="opacity:.8;font-size:14px;line-height:2">${controls}</p></div></div>`;
   else if(screen==='garage') menu.innerHTML=`<div class="screen side">${header('GARAŻ')}<div class="body">
     <h4>Motocykle</h4>${BIKES.map((b,i)=>{ const own=S.bikes.includes(i); return `<div class="card ${S.bike===i?'sel':''}" style="margin-bottom:8px"><h3>${b.name}</h3><p>${b.desc}<br>Pancerz ${b.hp} · Zwrotność ${Math.round(b.handling*100)}% · Przyspieszenie ${Math.round(b.accel*100)}%</p><button data-bike="${i}" ${!own&&S.scales<b.cost?'disabled':''}>${S.bike===i?'✓ Wybrany':own?'Wybierz':`Kup za ${b.cost}`}</button></div>`; }).join('')}
     <h4>Lakier</h4><div class="row">${PAINTS.map(c=>`<div class="swatch ${S.color===c?'sel':''}" data-paint="${c}" style="background:#${c.toString(16).padStart(6,'0')}"></div>`).join('')}</div>
     <h4>Arsenał</h4>${WEAPONS.map((w,i)=>{ const own=S.weapons.includes(i); return `<div class="card" style="margin-bottom:8px"><h3>${i+1}. ${w.name}</h3><p>${w.desc}</p>${own?'<b class="money">✓ W arsenale</b>':`<button data-weapon="${i}" ${S.scales<w.cost?'disabled':''}>Kup za ${w.cost}</button>`}</div>`; }).join('')}</div></div>`;
+  else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
   else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO')}<div class="body"><p class="money">${esc(account.status)}</p>
-    ${!account.available?'<p>Konta działają w wersji otwartej ze strony gry (nie z pliku na dysku). Postęp i tak zapisuje się na tym urządzeniu.</p>'
-    :account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button data-act="logout">Wyloguj</button></div>`
+    ${account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button data-act="logout">Wyloguj</button></div>`
     :`<p>Załóż konto, żeby postęp nie zniknął po aktualizacji, czyszczeniu przeglądarki ani zmianie urządzenia. Obecny postęp przejdzie na nowe konto.</p>
     <div class="row"><input type="text" id="acnick" maxlength="14" placeholder="Nick" autocomplete="username"><input type="password" id="acpass" maxlength="100" placeholder="Hasło (min. 6)" autocomplete="current-password"></div>
     <div class="row"><button class="primary" data-act="register">Załóż konto</button><button data-act="login">Zaloguj</button></div><p style="font-size:13px;opacity:.7">Nie używaj hasła z innych stron. Zapomniane hasło może zresetować właściciel gry.</p>`}</div></div>`;
-  else if(screen==='upgrades') menu.innerHTML=`<div class="screen">${header('ULEPSZENIA')}<div class="body"><div class="grid">${UPGRADES.map(u=>{ const l=S.upgrades[u.id]||0, max=l>=u.max, c=upgradeCost(u.id,l); return `<div class="card"><h3>${u.name}</h3><p>${u.desc}</p><div style="color:var(--acc)">${'■'.repeat(l)}${'□'.repeat(u.max-l)}</div><button data-up="${u.id}" ${max||S.scales<c?'disabled':''}>${max?'MAX':`Ulepsz za ${c}`}</button></div>`; }).join('')}</div>
+  else if(screen==='upgrades') menu.innerHTML=`<div class="screen">${header('ULEPSZENIA')}<div class="body">${rebirthCard()}<div class="grid">${UPGRADES.map(u=>{ const l=S.upgrades[u.id]||0, max=l>=u.max, c=upgradeCost(u.id,l); return `<div class="card"><h3>${u.name}</h3><p>${u.desc}</p><div style="color:var(--acc)">${'■'.repeat(l)}${'□'.repeat(u.max-l)}</div><button data-up="${u.id}" ${max||S.scales<c?'disabled':''}>${max?'MAX':`Ulepsz za ${c}`}</button></div>`; }).join('')}</div>
     <h4>Osiągnięcia (+100 łusek każde)</h4><div class="grid">${ACHIEVEMENTS.map(a=>`<div class="card ${S.ach.includes(a.id)?'sel':'lock'}"><h3>${S.ach.includes(a.id)?'🏅 ':''}${a.name}</h3><p>${a.desc}</p></div>`).join('')}</div>
     <h4>Atlas Karpi</h4><div class="grid">${Object.values(ENEMIES).map(e=>`<div class="card"><h3 style="color:#${e.belly.toString(16).padStart(6,'0')}">${e.name}</h3><p>${e.tip}</p></div>`).join('')}</div></div></div>`;
   else if(screen==='leaderboard'){
-    const table=(list:Score[])=>list.length?`<table><tr><th>#</th><th>Kierowca</th><th>Punkty</th><th>Karpie</th><th>Fala</th><th>Tryb</th><th>Gracze</th><th>Data</th></tr>${list.slice(0,20).map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="money">${s.score}</td><td>${s.kills}</td><td>${s.wave}</td><td>${modeNames[s.mode]||''}</td><td>${s.players}</td><td>${esc(s.date)}</td></tr>`).join('')}</table>`:'<p>Jeszcze nic. Ryby czekają.</p>';
+    const table=(list:Score[])=>list.length?`<table><tr><th>#</th><th>Kierowca</th><th>Punkty</th><th>Karpie</th><th>Fala</th><th>Tryb</th><th>Gracze</th><th>Data</th></tr>${list.slice(0,20).map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="money">${s.score}</td><td>${s.kills}</td><td>${s.wave}</td><td>${modeNames[s.mode]||''}${s.rebirth?` ☠${+s.rebirth}`:''}</td><td>${s.players}</td><td>${esc(s.date)}</td></tr>`).join('')}</table>`:'<p>Jeszcze nic. Ryby czekają.</p>';
     menu.innerHTML=`<div class="screen">${header('RANKING')}<div class="body"><h4>Twoje rekordy (ten komputer)</h4>${table(S.scores)}<h4>Ranking serwera (multiplayer)</h4>${serverScores?table(serverScores):`<p>${netError||'Łączenie…'}</p>`}
       <h4>Statystyki</h4><p>Gry: ${S.stats.games} · Karpie: ${S.stats.kills} · Pojazdy: ${S.stats.vehicles} · Bossowie: ${S.stats.bosses} · Najlepsze combo: ×${S.stats.bestCombo}</p></div></div>`; }
   else if(screen==='settings') menu.innerHTML=`<div class="screen">${header('USTAWIENIA')}<div class="body">
@@ -155,8 +162,8 @@ function render(){
     <h4>Efekty dźwiękowe</h4><input type="range" id="sfx" min="0" max="1" step=".05" value="${S.settings.sfx}">
     <h4>Jakość grafiki</h4><div class="row">${(['low','medium','high'] as const).map((q,i)=>`<button class="${S.settings.quality===q?'sel':''}" data-q="${q}">${['Niska','Średnia','Wysoka'][i]}</button>`).join('')}</div>
     <h4>Rozgrywka</h4><div class="row"><button data-act="shake">Wstrząsy kamery: ${S.settings.shake?'TAK':'NIE'}</button><button data-act="road">Ruch asfaltu: ${{front:'PRZY PRZODZIE',always:'ZAWSZE',never:'NIGDY'}[S.settings.roadMode]}</button><button data-act="numbers">Liczby obrażeń: ${S.settings.numbers?'TAK':'NIE'}</button></div>
-    <h4>Adres serwera (puste = ten, z którego otwarto grę)</h4><input type="text" id="server" style="width:360px" placeholder="np. 192.168.1.20:3000" value="${esc(S.settings.server)}">
-    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p></div></div>`;
+    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p>
+    <h4>Nowy start</h4><button data-act="restart">🗑 Zresetuj cały postęp</button><p style="font-size:13px;opacity:.7">Kasuje łuski, zakupy, rekordy i osiągnięcia${account.nick?' — także na koncie':''}. Nie da się cofnąć.</p></div></div>`;
   else if(screen==='multiplayer') menu.innerHTML=`<div class="screen">${header('MULTIPLAYER')}<div class="body"><p class="err">${esc(netError)}</p>
     <h4>Twój nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
     <h4>Szybka gra i nowe pokoje (do 4 graczy)</h4><div class="row"><button class="primary" data-act="quick">⚡ Szybka gra</button><button data-act="create-public">Nowy publiczny</button><button data-act="create-private">Nowy prywatny 🔒</button></div>
@@ -177,7 +184,6 @@ menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
   if(t.id==='nick') save.name=t.value.slice(0,14)||'Zbyszek';
   if(t.id==='music'){ save.settings.music=audio.musicVol=+t.value; audio.volumes(); }
   if(t.id==='sfx'){ save.settings.sfx=audio.sfxVol=+t.value; audio.volumes(); }
-  if(t.id==='server'){ save.settings.server=t.value; conn.ws?.close(); }
   persist(save);
 });
 menu.addEventListener('click',async e=>{
@@ -198,6 +204,8 @@ menu.addEventListener('click',async e=>{
     case 'logo': if(++logoClicks===12) secret('logo',300,'Karp wigilijny cię pozdrawia'); return;
     case 'solo': return startSolo();
     case 'login': case 'register': return void account.enter(d.act,$<HTMLInputElement>('#acnick').value,$<HTMLInputElement>('#acpass').value);
+    case 'rebirth': if(!confirm('Odrodzić się? Łuski, motocykle, broń i ulepszenia przepadną.')) return; if(rebirth(save)){ startLevel=0; audio.play('buy'); } break;
+    case 'restart': if(!confirm('Zresetować CAŁY postęp?')||!confirm('Na pewno? Tego nie da się cofnąć.')) return; restart(save); startLevel=0; break;
     case 'logout': return void account.logout();
     case 'shake': save.settings.shake=!save.settings.shake; break;
     case 'road': save.settings.roadMode=save.settings.roadMode==='front'?'always':save.settings.roadMode==='always'?'never':'front'; view.env.roadMode=save.settings.roadMode; break;
@@ -217,10 +225,10 @@ menu.addEventListener('click',async e=>{
 });
 
 async function connectAndList(){
-  try{ await conn.open(save.settings.server); netError=''; conn.send({t:'list'}); }
+  try{ await conn.open(); netError=''; conn.send({t:'list'}); }
   catch(e){ netError=(e as Error).message; if(screen==='multiplayer') render(); }
 }
-async function fetchScores(){ serverScores=null; try{ await conn.open(save.settings.server); conn.send({t:'scores'}); }catch(e){ netError=(e as Error).message; if(screen==='leaderboard') render(); } }
+async function fetchScores(){ serverScores=null; try{ await conn.open(); conn.send({t:'scores'}); }catch(e){ netError=(e as Error).message; if(screen==='leaderboard') render(); } }
 setInterval(()=>{ if(screen==='multiplayer'&&!session&&document.activeElement?.tagName!=='INPUT') conn.send({t:'list'}); },4000);
 
 conn.on=(m:S2C)=>{
@@ -248,11 +256,12 @@ function endSession(){
 function quit(){ const online=session?.online; if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
 function togglePause(){ paused=!paused; render(); }
 
+const rebirthBonus=(scales:number,r:number)=>Math.round(scales*.25*r);
 /** Zapisuje łupy z rozgrywki (również przy wyjściu w trakcie). */
 function finishRun(){
   const s=lastState, p=s?.players.find(p=>p.id===session?.you); if(!s||!p) return [];
   if(cheated){ persist(save); return []; } // testy nie psują rankingu, statystyk ani osiągnięć
-  save.scales+=p.scales; save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.strong=(save.stats.strong||0)+(p.strong||0); save.stats.games++;
+  save.scales+=p.scales+rebirthBonus(p.scales,s.rebirth); save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.strong=(save.stats.strong||0)+(p.strong||0); save.stats.games++;
   if(p.score>0){ save.scores.push({name:save.name,score:p.score,kills:p.kills,wave:s.waveNum,mode:s.mode,players:s.players.length,date:new Date().toISOString().slice(0,10)}); save.scores.sort((a,b)=>b.score-a.score); save.scores=save.scores.slice(0,20); }
   const got=checkAchievements(save); persist(save); return got;
 }
@@ -263,7 +272,7 @@ function renderOverlay(){
   if(ended&&s&&p){
     const win=s.phase==='win';
     menu.innerHTML=`<div class="modal"><h2>${win?'ŚWIĘTA URATOWANE!':'ZJEDZONY PRZEZ KARPIE'}</h2><p>${win?'Pierwsza gwiazdka świeci. Na stole pierogi. Karpie… w wannach.':'W tym roku karp je ciebie.'}</p>
-      <table><tr><td>Punkty</td><td class="money">${p.score}</td></tr><tr><td>Pokonane karpie</td><td>${p.kills}</td></tr><tr><td>Zniszczone pojazdy</td><td>${p.vkills}</td></tr><tr><td>Najlepsze combo</td><td>×${p.bestCombo}</td></tr><tr><td>Zdobyte łuski</td><td class="money">+${p.scales}</td></tr>
+      <table><tr><td>Punkty</td><td class="money">${p.score}</td></tr><tr><td>Pokonane karpie</td><td>${p.kills}</td></tr><tr><td>Zniszczone pojazdy</td><td>${p.vkills}</td></tr><tr><td>Najlepsze combo</td><td>×${p.bestCombo}</td></tr><tr><td>Zdobyte łuski</td><td class="money">+${p.scales}${s.rebirth?` i +${rebirthBonus(p.scales,s.rebirth)} za odrodzenie`:''}</td></tr>
       ${s.players.length>1?s.players.map(q=>`<tr><td>${esc(q.name)}</td><td>${q.score}</td></tr>`).join(''):''}</table>
       <p class="money">${gotAch.map(a=>'🏅 '+esc(a)).join('<br>')}</p>
       ${session!.online?(lobbyInfo?.players.find(q=>q.id===myNetId)?.host?'<button class="primary" data-act="again">↻ Jeszcze raz (cała ekipa)</button>':'<p>Czekaj, aż gospodarz zacznie od nowa…</p>'):'<button class="primary" data-act="again">↻ Jeszcze raz</button>'}
@@ -276,9 +285,9 @@ function renderOverlay(){
 let gotAch:string[]=[];
 
 /* ================= CUTSCENKA ================= */
-let cine:Cutscene|null=null;
-function startCine(){ cine=new Cutscene(save.bike,save.color); $('#cine').classList.remove('hidden'); $('#hud').classList.add('hidden'); menu.innerHTML=''; audio.intensity=0; audio.key=48; audio.bpm=92; }
-function stopCine(){ if(!cine) return; cine.dispose(); cine=null; $('#cine').classList.add('hidden'); if(session&&ended) render(); }
+let cine:Cutscene|null=null, cineStep=0;
+function startCine(){ cineStep=0; audio.cine=true; cine=new Cutscene(save.bike,save.color); $('#cine').classList.remove('hidden'); $('#hud').classList.add('hidden'); menu.innerHTML=''; audio.intensity=0; audio.key=48; audio.bpm=92; }
+function stopCine(){ if(!cine) return; cine.dispose(); cine=null; audio.cine=false; audio.stopVoice(); $('#cine').classList.add('hidden'); if(session&&ended) render(); }
 $('#cine button').addEventListener('click',stopCine);
 
 /* ================= HUD ================= */
@@ -332,7 +341,7 @@ function hud(s:State,dt:number){
   if(bannerT>0&&(bannerT-=dt)<=0) $('#banner').classList.remove('show');
   if(introLevel!==s.level&&s.phase==='intro'){ introLevel=s.level; banner(LEVELS[s.level].name,LEVELS[s.level].story,4.5); if(s.mode==='campaign'&&!cheated&&s.level>save.level){ save.level=s.level; persist(save); } }
   const L=LEVELS[s.level]; audio.key=L.key; audio.bpm=L.bpm; audio.intensity=s.boss?2:1;
-  $('#lvl').textContent=L.name+(session!.online?` · ${(session as NetSession).ping} ms`:'');
+  $('#lvl').textContent=(s.rebirth?`☠${s.rebirth} `:'')+L.name+(session!.online?` · ${(session as NetSession).ping} ms`:'');
   $('#wave').textContent=s.phase==='boss'?'BOSS':s.mode==='campaign'?`FALA ${Math.max(1,s.wave)}/${WAVES_PER_LEVEL}`:`FALA ${Math.max(1,s.waveNum)}`;
   $('#killc').textContent=`Pokonane karpie: ${p.kills}${s.players.length>1?` (ekipa: ${s.totalKills})`:''}`;
   $('#score').textContent=p.score.toLocaleString('pl-PL'); $('#combo').textContent=p.combo>1?`COMBO ×${p.combo}`:''; $('#scalesc').textContent=`🐟 +${p.scales}`;
@@ -374,7 +383,7 @@ function frame(now:number){
   const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
   try{
     if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,save.color,screen==='garage'); pressed.clear(); }
-    else if(cine){ view.renderCine(cine,dt); if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) stopCine(); pressed.clear(); }
+    else if(cine){ view.renderCine(cine,dt); if(cine.index!==cineStep){ cineStep=cine.index; cine.hold(audio.voice(cineStep)); } if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) stopCine(); pressed.clear(); }
     else if((paused||cheating)&&!session.online&&!ended){ pressed.clear(); }
     else {
       const input=paused||ended?emptyInput():readInput(lastState);

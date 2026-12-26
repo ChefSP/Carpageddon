@@ -124,14 +124,14 @@ function stepWorldObjects(w:World,dt:number){
     o.z+=(o.vz-s.speed*(o.kind==='beczka'?.45:.75))*dt;
     for(const p of s.players){
       if(!p.alive||p.boosting||o.hitBy.includes(p.id)) continue;
-      const under=o.kind==='mur'?Math.abs(p.z-o.z)<.9:Math.hypot(p.x-o.x,p.z-o.z)<o.r+.35;
+      const wall=o.kind==='mur'||o.kind==='fala', under=wall?Math.abs(p.z-o.z)<.9:Math.hypot(p.x-o.x,p.z-o.z)<o.r+.35;
       if(!under) continue;
       if(p.y>=o.h*.6){ // czysty skok = punkty
-        o.hitBy.push(p.id); const pts=Math.round((o.kind==='mur'?400:150)*(1+GAS.score*s.gas)); p.score+=pts; emit(w,{k:'jumped',x:p.x,y:p.y,z:p.z,a:pts,p:p.id});
+        o.hitBy.push(p.id); const pts=Math.round((o.kind==='mur'?400:o.kind==='fala'?250:150)*(1+GAS.score*s.gas)); p.score+=pts; emit(w,{k:'jumped',x:p.x,y:p.y,z:p.z,a:pts,p:p.id});
       } else {
         o.hitBy.push(p.id);
         if(o.kind==='bloto'){ p.vx*=.15; p.slow=1.5; emit(w,{k:'splash',x:p.x,y:.3,z:p.z}); }
-        else { hurtPlayer(w,p,o.kind==='pacholek'?4:o.kind==='dziura'?6:11,o); p.vy=o.kind==='dziura'?6:p.vy; emit(w,{k:'crash',x:o.x,y:.6,z:o.z}); if(o.kind==='pacholek'||o.kind==='beczka') o.z=-99; }
+        else { hurtPlayer(w,p,o.kind==='pacholek'?4:o.kind==='dziura'?6:o.kind==='fala'?16:11,o); p.vy=o.kind==='dziura'?6:p.vy; emit(w,{k:'crash',x:o.x,y:.6,z:o.z}); if(o.kind==='pacholek'||o.kind==='beczka') o.z=-99; }
       }
     }
   }

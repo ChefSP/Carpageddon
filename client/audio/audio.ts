@@ -1,7 +1,23 @@
-// Całe audio jest syntezowane w WebAudio — zero plików, zero licencji.
+/// <reference types="vite/client" />
+// Audio jest syntezowane w WebAudio; plik o pasującej nazwie w client/sounds/ zastępuje dany dźwięk (patrz PRZECZYTAJ.md).
+const FILES=Object.fromEntries(Object.entries(import.meta.glob('../sounds/*.{mp3,ogg,wav,m4a}',{eager:true,query:'?url',import:'default'}) as Record<string,string>)
+  .map(([path,url])=>[path.split('/').pop()!.replace(/\.[^.]+$/,'').toLowerCase(),url]));
 export class AudioSys {
   private ctx?:AudioContext; private sfxG!:GainNode; private musG!:GainNode; private noise!:AudioBuffer; private timer=0; private step=0; private next=0; private last:Record<string,number>={};
   sfxVol=.7; musicVol=.45; key=45; bpm=128; intensity=0; // 0 menu, 1 jazda, 2 boss
+  cine=false; private buf:Record<string,AudioBuffer>={}; private loop?:{name:string;src:AudioBufferSourceNode}; private talk?:AudioBufferSourceNode;
+  private async load(c:AudioContext){ for(const [name,url] of Object.entries(FILES)) try{ this.buf[name]=await c.decodeAudioData(await (await fetch(url)).arrayBuffer()); }catch{ console.warn('Nie mogę odtworzyć pliku dźwięku:',name); } }
+  private source(b:AudioBuffer,out:GainNode){ const s=this.ctx!.createBufferSource(); s.buffer=b; s.connect(out); return s; }
+  /** Nagranie do podpisu w finale; zwraca długość w sekundach (0 = brak). */
+  voice(n:number){ this.stopVoice(); const b=this.buf['cutscenka-'+n]; if(!b||!this.ctx||this.sfxVol<=0) return 0; this.talk=this.source(b,this.sfxG); this.talk.start(); return b.duration; }
+  stopVoice(){ this.talk?.stop(); this.talk=undefined; }
+  private music(){
+    const name=this.cine?'cutscenka-muzyka':['muzyka-menu','muzyka','muzyka-boss'][this.intensity];
+    const b=this.musicVol>0?this.buf[name]||(this.intensity===2&&!this.cine?this.buf.muzyka:undefined):undefined;
+    if(this.loop&&(!b||this.loop.src.buffer!==b)){ this.loop.src.stop(); this.loop=undefined; }
+    if(b&&!this.loop){ const src=this.source(b,this.musG); src.loop=true; src.start(); this.loop={name,src}; }
+    return !!b;
+  }
   unlock(){
     if(this.ctx){ if(this.ctx.state==='suspended') this.ctx.resume(); return; }
     try{
@@ -9,7 +25,7 @@ export class AudioSys {
       const comp=c.createDynamicsCompressor(); comp.connect(c.destination);
       this.sfxG=c.createGain(); this.musG=c.createGain(); this.sfxG.connect(comp); this.musG.connect(comp); this.volumes();
       this.noise=c.createBuffer(1,c.sampleRate,c.sampleRate); const d=this.noise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
-      this.next=c.currentTime; this.timer=window.setInterval(()=>this.schedule(),40);
+      this.load(c); this.next=c.currentTime; this.timer=window.setInterval(()=>this.schedule(),40);
     }catch(e){ console.warn('Audio niedostępne',e); }
   }
   volumes(){ if(!this.ctx) return; this.sfxG.gain.value=this.sfxVol*.6; this.musG.gain.value=this.musicVol*.45; }
@@ -26,6 +42,8 @@ export class AudioSys {
   play(name:string,a=0){
     if(!this.ctx||this.sfxVol<=0) return;
     const t=this.ctx.currentTime; if(t-(this.last[name]||0)<(name==='hit'?.05:.035)) return; this.last[name]=t;
+    const own=(name==='shot'&&this.buf['shot-'+a])||this.buf[name];
+    if(own){ this.source(own,this.sfxG).start(); return; }
     const r=.85+Math.random()*.3;
     switch(name){
       case 'shot':
@@ -74,6 +92,7 @@ export class AudioSys {
   }
   private schedule(){
     const c=this.ctx!; if(c.state!=='running') return;
+    if(this.music()){ this.next=c.currentTime; return; } // własna muzyka zamiast syntezatora
     const sl=60/(this.intensity?this.bpm+(this.intensity>1?14:0):96)/4;
     if(this.next<c.currentTime-.2) this.next=c.currentTime;
     while(this.next<c.currentTime+.15){ this.note(this.step++,this.next); this.next+=sl; }

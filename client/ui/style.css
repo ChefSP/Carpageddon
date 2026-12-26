@@ -154,3 +154,6 @@ body.touch #perks{bottom:8px;width:min(640px,96vw)}body.touch #perks .card{paddi
   .extras{max-width:220px}.extras a,.extras .news{font-size:12px;padding:5px 9px}
 }
 body.touch .key{display:none}
+
+.extras button.ver{font-size:14px;padding:7px 12px}.ver b{color:var(--red)}
+ul.log{padding-left:20px;line-height:1.7;font-size:15px}

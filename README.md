@@ -2,25 +2,9 @@
 
 24 grudnia, 4:00. Ze wszystkich wanien w gminie Wąchock zniknęły karpie. Ty masz motocykl i pistolet dziadka.
 
-## Uruchomienie
-
-**Solo, bez instalowania czegokolwiek:** otwórz `dist/carpageddon-solo.html` w Chrome, Edge lub Firefox.
-
-**Multiplayer:** zainstaluj Node.js 18 lub nowszy, a potem w folderze gry:
-
-    node dist/server.js          (w Windows: dwuklik na start.bat)
-
-Otwórz http://localhost:3000 → MULTIPLAYER → załóż pokój i podaj znajomym 4-znakowy kod.
-
-- **Ta sama sieć Wi‑Fi:** znajomy otwiera `http://<twoje-IP>:3000` (zapora może zapytać o zgodę).
-- **Przez internet:** uruchom serwer na dowolnym hostingu Node z obsługą WebSocket albo wystaw port 3000 tunelem. Inny port: zmienna `PORT`. Konta i ranking bez bazy zapisują się w `data/db.json` (`DATA_DIR`).
-
-## Publiczny serwer na Render (gra z linku)
-1. Wrzuć zawartość tego folderu (bez `node_modules` i `dist`) do nowego repozytorium na GitHubie.
-2. W Render: **New → Blueprint** i wskaż to repozytorium. Ustawienia są w `render.yaml`.
-3. Po zbudowaniu dostaniesz adres `https://…onrender.com` — wyślij go znajomym.
-
-Darmowy plan usypia serwer po 15 minutach bez ruchu (pobudka trwa około minuty) i kasuje pliki — dlatego **konta i ranking potrzebują bazy**.
+## Gdzie to działa
+Gra stoi na Render (ustawienia w `render.yaml`). Po każdym commicie na GitHubie Render sam ją przebudowuje.
+Darmowy plan usypia serwer po 15 minutach bez ruchu (pobudka trwa około minuty) i kasuje pliki — dlatego konta i ranking są w bazie.
 
 ## Baza danych i panel właściciela
 1. W [Neon](https://neon.com) załóż projekt (darmowy) i skopiuj *connection string* (`postgresql://…`).
@@ -46,6 +30,8 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 
 **Rzadkości:** drop „Ręka jak młot” (motocykl bije sam) i mini-boss Karp Dźwigar.
 
+**Odrodzenie:** po pokonaniu Króla Karpi (UPGRADES) zaczynasz od nowa na trudniejszym poziomie. W co-opie liczy się poziom gospodarza.
+
 **Pełny gaz:** trzymaj W przy przednim limicie — świat przyspiesza, punkty rosną, przeszkody lecą szybciej.
 
 ## Co jest w grze
@@ -55,14 +41,17 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 - **Co-op:** powalonego kolegę podnosisz, stając obok.
 - Kilka sekretów. Podpowiedź: dziadek grał na konsoli, babcia robi chrzan, a logo lubi być klikane.
 
-## Rozwój
+## Zmienianie gry
+- **Dźwięki i Twój głos w finale:** `client/sounds/PRZECZYTAJ.md`.
+- **Changelog:** `shared/changelog.ts` (pierwszy wpis to aktualna wersja).
+- **Bronie, karpie, bossowie, lokacje:** `shared/data.ts`.
+
+Na własnym komputerze (opcjonalnie):
 
     npm install
-    npm run dev      # serwer + Vite (http://localhost:5173, w SETTINGS wpisz adres serwera localhost:3000)
+    npm run dev      # serwer + Vite na http://localhost:5173
     npm test         # bot przechodzi kampanię + sprawdzenie typów
-    npm run build    # dist/
-    node tests/net.mjs                        # test pokoi i rankingu (kilka minut)
-    node tests/browser.mjs                    # test w przeglądarce (wymaga Chromium; CHROME=ścieżka)
+    node tests/net.mjs   # po npm run build: pokoje i ranking
 
 ## Architektura
     shared/data.ts    wszystkie bronie, karpie, bossowie, lokacje, ulepszenia
@@ -78,5 +67,4 @@ Nowy karp: wpis w `ENEMIES`, zachowanie w `sim/enemies.ts`, dodatki wizualne w `
 ## Znane ograniczenia
 - Brak ponownego łączenia po zerwaniu sieci (można dołączyć jeszcze raz kodem, ale z zerowym wynikiem).
 - Postęp liczy gra w przeglądarce, więc ktoś obeznany może dopisać sobie łuski — przy grze ze znajomymi to nie przeszkadza.
-- Konta działają na stronie gry, nie w pliku solo.
 - Wszystkie modele i dźwięki powstają w kodzie. Biblioteki: three.js, ws i pg (MIT).

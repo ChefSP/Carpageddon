@@ -1,4 +1,4 @@
-import { createWorld, addPlayer, type World } from '../../shared/sim/core';
+import { createWorld, addPlayer, setRebirth, type World } from '../../shared/sim/core';
 import { step, choosePerk } from '../../shared/sim/step';
 import { moveBike } from '../../shared/sim/player';
 import { emptyInput, type Input, type State, type Ev, type Loadout, type Mode, type C2S, type S2C, type Player } from '../../shared/types';
@@ -9,7 +9,7 @@ export interface Session { readonly you:number; readonly online:boolean; update(
 export class LocalSession implements Session {
   readonly you=1; readonly online=false;
   w:World; private acc=0;
-  constructor(mode:Mode,level:number,loadout:Loadout){ this.w=createWorld(mode,level); addPlayer(this.w,1,loadout); }
+  constructor(mode:Mode,level:number,loadout:Loadout){ this.w=createWorld(mode,level); setRebirth(this.w,loadout.rebirth||0); addPlayer(this.w,1,loadout); }
   private latch:Partial<Input>={};
   update(input:Input,dt:number){
     for(const k of ['jump','bomb','reload','horn','boost'] as const) if(input[k]) this.latch[k]=true;
@@ -28,16 +28,15 @@ export class LocalSession implements Session {
 
 export class Connection {
   ws?:WebSocket; on:(m:S2C)=>void=()=>{}; onClose:()=>void=()=>{};
-  url(custom:string){ const u=custom.trim(); if(u) return u.replace(/^http/,'ws').replace(/^(?!ws)/,'ws://'); return location.protocol.startsWith('http')?`${location.protocol==='https:'?'wss':'ws'}://${location.host}`:'ws://localhost:3000'; }
-  open(custom=''):Promise<void>{
+  open():Promise<void>{
     if(this.ws?.readyState===WebSocket.OPEN) return Promise.resolve();
     return new Promise((res,rej)=>{
-      let ws:WebSocket; try{ ws=new WebSocket(this.url(custom)); }catch{ return rej(new Error('Zły adres serwera.')); }
+      let ws:WebSocket; try{ ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws`); }catch{ return rej(new Error('Brak połączenia z serwerem.')); }
       const timer=setTimeout(()=>{ ws.close(); rej(new Error('Serwer nie odpowiada. Jeśli spał, spróbuj za minutę.')); },15000);
       ws.onopen=()=>{ clearTimeout(timer); this.ws=ws; res();
         // podtrzymanie połączenia w poczekalni (hosting usypia bezczynne serwery)
         const keep=setInterval(()=>ws.readyState===WebSocket.OPEN?this.send({t:'ping',at:performance.now()}):clearInterval(keep),25000); };
-      ws.onerror=()=>{ clearTimeout(timer); rej(new Error('Brak połączenia z serwerem. Uruchom go poleceniem: node dist/server.js')); };
+      ws.onerror=()=>{ clearTimeout(timer); rej(new Error('Brak połączenia z serwerem. Odśwież stronę za chwilę.')); };
       ws.onmessage=e=>{ try{ this.on(JSON.parse(e.data)); }catch(err){ console.error(err); } };
       ws.onclose=()=>{ if(this.ws===ws){ this.ws=undefined; this.onClose(); } };
     });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { LEVELS, BIKES, PAINTS, WEAPONS } from '../shared/data';
-import { createWorld, addPlayer, type World } from '../shared/sim/core';
+import { createWorld, addPlayer, setRebirth, type World } from '../shared/sim/core';
 import { step, choosePerk } from '../shared/sim/step';
 import { emptyInput, type C2S, type S2C, type Input, type Loadout, type Mode, type Score, type Ev } from '../shared/types';
 import { packState } from '../shared/pack';
@@ -33,6 +33,7 @@ const cleanLevel=(l:unknown)=>Math.max(0,Math.min(LEVELS.length-1,Math.floor(num
 function cleanLoadout(l:any):Loadout{
   const up:Record<string,number>={}; for(const [k,v] of Object.entries(l?.upgrades||{})) if(k.length<12) up[k]=Math.max(0,Math.min(5,Math.floor(num(v))));
   return { name:String(l?.name||'Gracz').replace(/[<>&"']/g,'').trim().slice(0,14)||'Gracz', bike:Math.max(0,Math.min(BIKES.length-1,num(l?.bike)|0)), color:PAINTS.includes(l?.color)?l.color:PAINTS[0], upgrades:up,
+    rebirth:Math.max(0,Math.min(10,num(l?.rebirth)|0)),
     weapons:Array.isArray(l?.weapons)?l.weapons.filter((i:unknown)=>Number.isInteger(i)&&(i as number)>=0&&(i as number)<WEAPONS.length):[0,1] };
 }
 function makeCode(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c=''; do{ c=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join(''); }while(rooms.has(c)); return c; }
@@ -59,12 +60,13 @@ function createRoom(c:Client,isPublic:boolean,mode:Mode,level:number){
 }
 function startGame(r:Room){
   r.world=createWorld(r.mode, r.mode==='campaign'?r.level:0); r.tick=0; r.recorded=false; r.events=[];
+  setRebirth(r.world,r.clients[0]?.loadout.rebirth||0);
   for(const c of r.clients){ c.input=emptyInput(); addPlayer(r.world,c.id,c.loadout); send(c,{t:'start'}); }
 }
 function finish(r:Room){
   const w=r.world!; r.recorded=true;
   scores=[...(store.kv.scores||[])]; // właściciel mógł coś usunąć z panelu
-  for(const p of w.s.players) if(p.score>0) scores.push({name:p.name,score:p.score,kills:p.kills,wave:w.s.waveNum,mode:r.mode,players:w.s.players.length,date:new Date().toISOString().slice(0,10)});
+  for(const p of w.s.players) if(p.score>0) scores.push({name:p.name,score:p.score,kills:p.kills,wave:w.s.waveNum,mode:r.mode,players:w.s.players.length,rebirth:w.rebirth,date:new Date().toISOString().slice(0,10)});
   scores.sort((a,b)=>b.score-a.score); scores=scores.slice(0,100); store.setKV('scores',scores).catch(e=>console.error('Ranking:',e.message));
 }
 

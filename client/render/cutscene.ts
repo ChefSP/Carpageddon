@@ -16,7 +16,10 @@ function person(c:number,hair:number):THREE.Group{
 }
 
 export class Cutscene {
-  scene=new THREE.Scene(); camera=new THREE.PerspectiveCamera(50,1,.1,60); t=0; splash=false;
+  scene=new THREE.Scene(); camera=new THREE.PerspectiveCamera(50,1,.1,60); t=0; splash=false; private real=0; private voiceLeft=0;
+  get index(){ let n=0; for(const [at] of CAPTIONS) if(this.t>=at) n++; return n; }
+  /** Zatrzymuje fabułę na tym podpisie, dopóki gra nagranie. */
+  hold(seconds:number){ this.voiceLeft=seconds?seconds+.3:0; }
   private carps:{root:THREE.Group;tail:THREE.Object3D;from:THREE.Vector3;to:THREE.Vector3;at:number;s:number}[]=[];
   private drops:{o:THREE.Mesh;v:THREE.Vector3;life:number}[]=[]; private people:THREE.Group[]=[]; private star:THREE.Group; private snow:THREE.Points; private boss:THREE.Group; private dropMat=new THREE.MeshBasicMaterial({color:0x9fe8ff}); private dropGeo=new THREE.SphereGeometry(.07,6,4);
   constructor(bikeKind:number,color:number){
@@ -57,17 +60,19 @@ export class Cutscene {
   get done(){ return this.t>=CINE_LEN; }
   private splashAt(p:THREE.Vector3,n:number){ this.splash=true; for(let i=0;i<n;i++){ const o=new THREE.Mesh(this.dropGeo,this.dropMat); o.position.copy(p); this.scene.add(o); this.drops.push({o,v:V((Math.random()-.5)*3,2+Math.random()*3,(Math.random()-.5)*2),life:1}); } }
   update(dt:number){
-    const prev=this.t, t=this.t+=dt; this.splash=false;
+    this.real+=dt; this.voiceLeft-=dt;
+    const next=CAPTIONS[this.index]?.[0]??CINE_LEN;
+    const prev=this.t, t=this.t=this.voiceLeft>0?Math.max(prev,Math.min(prev+dt,next-.01)):prev+dt, now=this.real; this.splash=false;
     for(const [i,c] of this.carps.entries()){
       const k=(t-c.at)/1.1; if(k<0) continue; c.root.visible=true;
       if(k<1){ c.root.position.lerpVectors(c.from,c.to,k); c.root.position.y+=Math.sin(k*Math.PI)*2.6; c.root.rotation.set((k-.5)*2.4,c.to.x>c.from.x?Math.PI/2:-Math.PI/2,0); }
-      else { c.root.position.set(c.to.x,c.to.y+Math.sin(t*3+i)*.08,c.to.z); c.root.rotation.set(-.35,i*1.7+Math.sin(t+i)*.3,0); if((prev-c.at)/1.1<1) this.splashAt(c.to,c.s<.5?60:14); }
-      c.tail.rotation.y=Math.sin(t*12+i)*.5;
+      else { c.root.position.set(c.to.x,c.to.y+Math.sin(now*3+i)*.08,c.to.z); c.root.rotation.set(-.35,i*1.7+Math.sin(now+i)*.3,0); if((prev-c.at)/1.1<1) this.splashAt(c.to,c.s<.5?60:14); }
+      c.tail.rotation.y=Math.sin(now*12+i)*.5;
     }
     for(let i=this.drops.length-1;i>=0;i--){ const d=this.drops[i]; d.v.y-=9*dt; d.o.position.addScaledVector(d.v,dt); if((d.life-=dt)<=0){ this.scene.remove(d.o); this.drops.splice(i,1); } }
     const happy=ease((t-9.6)/.6);
-    this.people.forEach((p,i)=>{ p.position.y=Math.abs(Math.sin(t*5+i*1.3))*.35*happy; for(const a of p.children) if(a.name==='arm'){ const s=Math.sign(a.position.x); a.rotation.z=-s*(.6+happy*(-.2+Math.sin(t*8+i)*.3)); a.rotation.x=0; } });
-    this.star.scale.setScalar(ease((t-9.4)/.5)*(1+Math.sin(t*4)*.15)); this.star.rotation.z=t*.3;
+    this.people.forEach((p,i)=>{ p.position.y=Math.abs(Math.sin(now*5+i*1.3))*.35*happy; for(const a of p.children) if(a.name==='arm'){ const s=Math.sign(a.position.x); a.rotation.z=-s*(.6+happy*(-.2+Math.sin(now*8+i)*.3)); a.rotation.x=0; } });
+    this.star.scale.setScalar(ease((t-9.4)/.5)*(1+Math.sin(now*4)*.15)); this.star.rotation.z=now*.3;
     const a=this.snow.geometry.attributes.position as THREE.BufferAttribute; for(let i=0;i<a.count;i++){ let y=a.getY(i)-dt*.4; if(y<2.8) y+=2.2; a.setY(i,y); } a.needsUpdate=true;
     // tuż przed końcem: ktoś w koronie wynurza się z wanny…
     if(t>14){ this.boss.visible=true; this.boss.position.y=.4+ease((t-14)/1.4)*1.6; }

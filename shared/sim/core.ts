@@ -1,7 +1,7 @@
 import { GAS, DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, type EnemyType, type VehicleType } from '../data';
 import type { State, Player, Enemy, Vehicle, Ev, Mode, Loadout } from '../types';
 
-export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; wallT:number; strongLevel:number; rnd:()=>number; bossIdx:number; }
+export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; wallT:number; strongLevel:number; rnd:()=>number; bossIdx:number; rebirth:number; }
 
 export const clamp=(v:number,a:number,b:number)=>v<a?a:v>b?b:v;
 export const rand=(w:World,a:number,b:number)=>a+w.rnd()*(b-a);
@@ -17,10 +17,13 @@ export function nearestPlayer(w:World,x:number,z:number):Player|undefined{
 export function createWorld(mode:Mode, level:number, seed=Date.now()):World{
   let a=seed>>>0;
   const rnd=()=>{ a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
-  return { rnd, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, bossIdx:0,
-    s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1,
+  return { rnd, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, bossIdx:0, rebirth:0,
+    s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1, rebirth:0,
       players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[] } };
 }
+
+/** Poziom odrodzenia świata (w co-opie ustala go gospodarz). */
+export function setRebirth(w:World,n:number){ w.rebirth=w.s.rebirth=clamp(Math.floor(n)||0,0,10); }
 
 export function addPlayer(w:World, id:number, l:Loadout):Player{
   const up=l.upgrades||{}; const bike=BIKES[clamp(l.bike|0,0,BIKES.length-1)];
@@ -38,12 +41,12 @@ export const perkCount=(p:Player,id:string)=>{ let n=0; for(const x of p.perks) 
 export const magSize=(p:Player,i:number)=>Math.round(WEAPONS[i].mag*(1+.12*(p.up.mag|0)));
 
 export function spawnEnemy(w:World, type:EnemyType, x:number,y:number,z:number, veh=0):Enemy{
-  const d=ENEMIES[type]; const hp=Math.round(d.hp*w.s.difficulty);
+  const d=ENEMIES[type]; const hp=Math.round(d.hp*w.s.difficulty*(1+.35*w.rebirth));
   const e:Enemy={id:w.nextId++, type, x,y,z, vx:0,vy:0,vz:0, hp, maxHp:hp, t:0, cd:rand(w,1,2.5), state:0, tx:0, tz:0, veh, flash:0};
   w.s.enemies.push(e); return e;
 }
 export function spawnVehicle(w:World, type:VehicleType, pool:EnemyType[], cargo?:number):Vehicle{
-  const d=VEHICLES[type]; const hp=Math.round(d.hp*w.s.difficulty*(1+.35*(w.s.players.length-1)));
+  const d=VEHICLES[type]; const hp=Math.round(d.hp*w.s.difficulty*(1+.35*(w.s.players.length-1))*(1+.35*w.rebirth));
   const lanes=[-6,-2.6,2.6,6].filter(l=>!w.s.vehicles.some(v=>Math.abs(v.tx-l)<2 && !v.leaving));
   const tx=lanes.length?pick(w,lanes):pick(w,[-6,6]);
   const fromBack=w.rnd()<.4;
@@ -54,6 +57,7 @@ export function spawnVehicle(w:World, type:VehicleType, pool:EnemyType[], cargo?
 export function hurtPlayer(w:World,p:Player,dmg:number,src?:{x:number,z:number}){
   if(!p.alive||p.god||p.inv>0||w.s.phase==='over'||w.s.phase==='win') return;
   if(p.shield>0){ emit(w,{k:'shield',x:p.x,y:1,z:p.z}); p.inv=.2; return; }
+  dmg=Math.ceil(dmg*(1+.2*w.rebirth));
   if(p.hammer>0) dmg=Math.ceil(dmg/2);
   p.hp-=dmg; p.inv=.35; p.combo=Math.floor(p.combo*.5);
   if(src){ const dx=p.x-src.x; p.vx+=clamp(dx,-1,1)*6; }

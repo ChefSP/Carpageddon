@@ -43,17 +43,17 @@ export const VEHICLES = {
 };
 export type VehicleType = keyof typeof VEHICLES;
 
-export type Attack = 'spit'|'charge'|'slam'|'summon'|'bombs'|'laser'|'slippers'|'barrels'|'rain'|'spiral';
-export interface BossDef { id:string; name:string; title:string; hp:number; r:number; scale:number; color:number; belly:number; phases:Attack[][]; reward:number; lines:string[]; }
+export type Attack = 'spit'|'charge'|'slam'|'summon'|'bombs'|'laser'|'slippers'|'barrels'|'rain'|'spiral'|'tsunami'|'grid'|'crown';
+export interface BossDef { id:string; name:string; title:string; hp:number; r:number; scale:number; color:number; belly:number; pace:number; dmgK:number; phases:Attack[][]; reward:number; lines:string[]; }
 export const BOSSES = {
-  mega:   {id:'mega', name:'MEGA KARP', title:'Jeden nie zmieścił się w wannie', hp:3800, r:3.4, scale:4.6, color:0x7a6a2c, belly:0xf0d878, reward:300,
-    phases:[['spit','slam','summon'],['charge','spit','slam','summon'],['charge','slam','rain','spit','slam']], lines:['BLUP.','BLUUUP!!','*wściekłe mlaskanie*']},
-  janusz: {id:'janusz', name:'JANUSZ KARP', title:'Ma wąsy, sandały i pretensje', hp:5600, r:3, scale:3.8, color:0x9a8350, belly:0xf3c9a0, reward:500,
+  mega:   {id:'mega', name:'MEGA KARP', title:'Jeden nie zmieścił się w wannie', hp:3800, r:3.4, scale:4.6, color:0x7a6a2c, belly:0xf0d878, pace:1, dmgK:1, reward:300,
+    phases:[['spit','tsunami','slam','summon'],['charge','tsunami','spit','slam','summon'],['charge','tsunami','rain','slam','tsunami','spit']], lines:['BLUP.','BLUUUP!!','*wściekłe mlaskanie*']},
+  janusz: {id:'janusz', name:'JANUSZ KARP', title:'Ma wąsy, sandały i pretensje', hp:6500, r:3, scale:3.8, color:0x9a8350, belly:0xf3c9a0, pace:1.1, dmgK:1.15, reward:500,
     phases:[['slippers','barrels','spit'],['slippers','summon','charge','barrels'],['slippers','barrels','slam','spiral','charge']], lines:['Panie, to MÓJ pas!','Za moich czasów karp miał szacunek!','HALINA, PODAJ KAPCIA!']},
-  karpator:{id:'karpator', name:'KARPATOR 3000', title:'Hasta la vista, rybobójco', hp:8200, r:3.4, scale:4.2, color:0x6e7f8e, belly:0x3a4450, reward:800,
-    phases:[['laser','spit','bombs'],['laser','spiral','bombs','summon'],['laser','spiral','rain','laser','charge']], lines:['CEL: MOTOCYKLISTA.','TRYB SMAŻENIA: AKTYWNY.','BŁĄD 404: LITOŚĆ NIE ZNALEZIONA.']},
-  krol:   {id:'krol', name:'KRÓL KARPI', title:'Władca Wanien, Pan Galarety', hp:12500, r:4, scale:5.6, color:0xa8791c, belly:0xfff0a0, reward:2000,
-    phases:[['spit','summon','slam','rain'],['spiral','laser','charge','summon','bombs'],['rain','spiral','slam','laser','charge','barrels','slam']], lines:['KLĘKNIJ PRZED WANNĄ!','TYSIĄC WIGILII! TYSIĄC KRZYWD!','JEŚLI ZGINĘ, ZGINĘ W GALARECIE!']},
+  karpator:{id:'karpator', name:'KARPATOR 3000', title:'Hasta la vista, rybobójco', hp:9800, r:3.4, scale:4.2, color:0x6e7f8e, belly:0x3a4450, pace:1.2, dmgK:1.3, reward:800,
+    phases:[['grid','laser','spit','bombs'],['grid','spiral','laser','bombs','summon'],['grid','laser','spiral','rain','grid','charge']], lines:['CEL: MOTOCYKLISTA.','TRYB SMAŻENIA: AKTYWNY.','BŁĄD 404: LITOŚĆ NIE ZNALEZIONA.']},
+  krol:   {id:'krol', name:'KRÓL KARPI', title:'Władca Wanien, Pan Galarety', hp:16000, r:4, scale:5.6, color:0xa8791c, belly:0xfff0a0, pace:1.3, dmgK:1.5, reward:2000,
+    phases:[['crown','summon','slam','rain'],['crown','spiral','laser','charge','summon','bombs'],['crown','tsunami','spiral','slam','grid','charge','crown','barrels']], lines:['KLĘKNIJ PRZED WANNĄ!','TYSIĄC WIGILII! TYSIĄC KRZYWD!','JEŚLI ZGINĘ, ZGINĘ W GALARECIE!']},
 } satisfies Record<string,BossDef>;
 export type BossType = keyof typeof BOSSES;
 

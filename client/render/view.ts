@@ -240,6 +240,7 @@ export class GameView {
     this.bullets.count=n; this.bullets.instanceMatrix.needsUpdate=true; if(this.bullets.instanceColor) this.bullets.instanceColor.needsUpdate=true;
     this.sync(this.bigShots,big,bl=>{
       if(bl.kind==='kapec'){ const g=new THREE.Group(); const sole=new THREE.Mesh(new THREE.BoxGeometry(.6,.2,1.3),new THREE.MeshStandardMaterial({color:0x8a5a2a})); const strap=new THREE.Mesh(new THREE.BoxGeometry(.66,.3,.45),new THREE.MeshStandardMaterial({color:0x2a5ac8})); strap.position.set(0,.2,.2); g.add(sole,strap); return g; }
+      if(bl.kind==='korona') return new THREE.Mesh(new THREE.TorusGeometry(.55,.16,6,7).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd030,toneMapped:false}));
       const c=bl.kind==='rocket'?0xff6020:bl.kind==='bombka'?0xff2a55:bl.kind==='luska'?0xd0d8e0:0x90ff50;
       const o=new THREE.Mesh(bl.kind==='rocket'?new THREE.ConeGeometry(.22,1,8).rotateX(Math.PI/2):new THREE.IcosahedronGeometry(bl.kind==='bombka'?.42:bl.kind==='luska'?.22:.36,1),new THREE.MeshBasicMaterial({color:c,toneMapped:false}));
       return o;

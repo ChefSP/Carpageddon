@@ -2,7 +2,7 @@ import type { EnemyType, VehicleType, BossType, Upgrades } from './data';
 export type Mode = 'campaign'|'endless'|'bossrush';
 export interface Input { seq:number; sx:number; sz:number; boost:boolean; jump:boolean; fire:boolean; reload:boolean; bomb:boolean; horn:boolean; weapon:number; ax:number; ay:number; az:number; }
 export const emptyInput = ():Input => ({seq:0,sx:0,sz:0,boost:false,jump:false,fire:false,reload:false,bomb:false,horn:false,weapon:0,ax:0,ay:1.2,az:20});
-export interface Loadout { name:string; bike:number; color:number; upgrades:Upgrades; weapons:number[]; }
+export interface Loadout { name:string; bike:number; color:number; upgrades:Upgrades; weapons:number[]; rebirth?:number; }
 export interface Player {
   id:number; name:string; bike:number; color:number; x:number; y:number; z:number; vx:number; vy:number; vz:number;
   hp:number; maxHp:number; alive:boolean; revive:number; downT:number; inv:number; lives:number;
@@ -21,13 +21,14 @@ export interface Obstacle { id:number; kind:string; x:number; z:number; r:number
 export interface Hazard { id:number; kind:'circle'|'ring'|'beam'; x:number; z:number; r:number; t:number; warn:number; dur:number; dmg:number; vx:number; hitBy:number[]; }
 export interface Ev { k:string; x?:number; y?:number; z?:number; a?:number; b?:number; c?:number; s?:string; p?:number; }
 export interface State {
+  rebirth:number;
   t:number; mode:Mode; level:number; wave:number; waveNum:number; phase:'intro'|'wave'|'break'|'boss'|'clear'|'over'|'win'; phaseT:number;
   dist:number; speed:number; gas:number; totalKills:number; difficulty:number;
   players:Player[]; enemies:Enemy[]; vehicles:Vehicle[]; boss:Boss|null; bullets:Bullet[]; pickups:Pickup[]; obstacles:Obstacle[]; hazards:Hazard[];
 }
 export interface RoomInfo { code:string; name:string; players:number; max:number; mode:Mode; level:number; started:boolean; }
 export interface LobbyPlayer { id:number; name:string; color:number; ready:boolean; host:boolean; }
-export interface Score { name:string; score:number; kills:number; wave:number; mode:Mode; players:number; date:string; }
+export interface Score { name:string; score:number; kills:number; wave:number; mode:Mode; players:number; date:string; rebirth?:number; }
 export type C2S =
   | {t:'create'; loadout:Loadout; isPublic:boolean; mode:Mode; level:number}
   | {t:'join'; code:string; loadout:Loadout}

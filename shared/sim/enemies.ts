@@ -142,6 +142,7 @@ export function stepThreats(w:World,dt:number){
   const s=w.s;
   for(const b of s.bullets){ if(b.owner>=0) continue;
     if(b.kind==='kapec'){ const p=nearestPlayer(w,b.x,b.z); if(p&&b.life>1.8){ const dx=p.x-b.x,dz=p.z-b.z,l=Math.hypot(dx,dz)||1,a=1-Math.exp(-dt*1.6); b.vx+=(dx/l*15-b.vx)*a; b.vz+=(dz/l*15-b.vz)*a; b.vy+=(1.3-b.y)*4*dt-b.vy*2*dt; } }
+    if(b.kind==='korona'){ b.vz+=18*dt; b.x=clamp(b.x,-ROAD_HALF,ROAD_HALF); }
     for(const p of s.players) if(p.alive && (p.x-b.x)**2+(p.z-b.z)**2<.85 && Math.abs(p.y+1-b.y)<1.1){ hurtPlayer(w,p,b.dmg,b); b.life=0; emit(w,{k:'splash',x:b.x,y:b.y,z:b.z}); }
     if(b.y<0) b.life=0;
   }

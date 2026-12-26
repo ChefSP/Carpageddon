@@ -7,8 +7,6 @@ const set=(k:string,v:string|null)=>{ try{ v===null?localStorage.removeItem(k):l
 const rand=()=>Math.random().toString(36).slice(2,12);
 
 export class Account {
-  /** Konta działają tylko na stronie serwowanej przez serwer gry (nie z pliku na dysku). */
-  readonly available=location.protocol.startsWith('http');
   token=get('carp.token'); nick=get('carp.nick'); status=''; links:Link[]=[]; news='';
   private rev=+(get('carp.rev')||0); private dirty=get('carp.dirty')==='1'; private ver=0; private timer=0; private busy=false; private applying=false; private ready=false;
   private cid=get('carp.cid')||rand()+rand();
@@ -28,7 +26,6 @@ export class Account {
   private schedule(ms:number){ clearTimeout(this.timer); this.timer=window.setTimeout(()=>this.push(),ms); }
 
   async start(){
-    if(!this.available) return;
     this.event('visit'); setInterval(()=>{ if(!document.hidden){ this.event('ping'); if(this.token&&(!this.ready||this.dirty)) this.ready?this.push():this.pull(); } },60_000);
     this.call('public').then(r=>{ if(r.status===200){ this.links=r.data.links||[]; this.news=r.data.news||''; this.changed(); } }).catch(()=>{});
     await this.pull();
@@ -55,7 +52,7 @@ export class Account {
       else if(status===401) this.drop('Zaloguj się ponownie.');
     }catch{ this.schedule(15000); } finally{ this.busy=false; }
   }
-  event(type:'visit'|'game'|'ping'){ if(this.available) this.call('event',{type,cid:this.cid}).catch(()=>{}); }
+  event(type:'visit'|'game'|'ping'){ this.call('event',{type,cid:this.cid}).catch(()=>{}); }
 
   async enter(kind:'login'|'register',nick:string,password:string){
     this.status='Chwila…'; this.changed();

@@ -156,7 +156,7 @@ export function stepBullets(w:World,dt:number){
       let inside=false; for(let n=1;n<=3&&!inside;n++){ const t=n/3, x=px+sx*t,y=py+sy*t,z=pz+sz*t; inside=Math.abs(x-v.x)<d.w/2+.15&&Math.abs(z-v.z)<d.l/2+.15&&y<d.h+.4&&y>0; }
       if(inside){ if(!impact()){ damageVehicle(w,v,b.dmg,b.owner); b.life=0; } break; }
     }
-    if(b.life>0) for(const o of s.obstacles){ if(o.kind==='dziura'||o.kind==='bloto'||o.kind==='mur') continue; if(near(o.x,.7,o.z,o.r)){ if(!impact()){ b.life=0; if(o.kind==='beczka'){ o.hp-=b.dmg; if(o.hp<=0){ o.z=-99; explode(w,o.x,1,o.z===-99?b.z:o.z,5,180,b.owner); } } } break; } }
+    if(b.life>0) for(const o of s.obstacles){ if(o.kind==='dziura'||o.kind==='bloto'||o.kind==='mur'||o.kind==='fala') continue; if(near(o.x,.7,o.z,o.r)){ if(!impact()){ b.life=0; if(o.kind==='beczka'){ o.hp-=b.dmg; if(o.hp<=0){ o.z=-99; explode(w,o.x,1,o.z===-99?b.z:o.z,5,180,b.owner); } } } break; } }
     if(b.life>0 && b.y<0){ b.y=0; if(!impact()) b.life=0; }
     if(b.kind==='bombka' && b.life<=0 && b.splash && b.y>0) explode(w,b.x,b.y,b.z,b.splash,b.dmg,b.owner);
   }
