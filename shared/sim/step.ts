@@ -1,6 +1,7 @@
 import { GAS, Z_MAX, LEVELS, PERKS, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
 import { emptyInput, type Input, type Player } from '../types';
-import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount } from './core';
+import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount, route, isEndless } from './core';
+import { dayLevel } from '../daily';
 import { stepPlayer, stepBullets, summonStrong } from './player';
 import { stepEnemies, stepVehicles, stepThreats } from './enemies';
 import { spawnBoss, stepBoss } from './boss';
@@ -10,9 +11,9 @@ const BOSS_ORDER:BossType[]=['mega','janusz','karpator','krol'];
 
 function startWave(w:World){
   const s=w.s; s.wave++; s.waveNum++; s.phase='wave'; s.phaseT=0;
-  if(s.mode==='endless') s.level=Math.floor((s.waveNum-1)/WAVES_PER_LEVEL)%LEVELS.length;
+  if(isEndless(s.mode)) s.level=(w.startLevel+Math.floor((s.waveNum-1)/WAVES_PER_LEVEL))%LEVELS.length;
   const L=LEVELS[s.level];
-  s.difficulty=1+(s.waveNum-1)*.065+(s.mode==='endless'?Math.max(0,s.waveNum-10)*.04:s.level*.04);
+  s.difficulty=1+(s.waveNum-1)*.065+(isEndless(s.mode)?Math.max(0,s.waveNum-10)*.04:s.level*.04);
   // nowe gatunki pojawiają się stopniowo
   const pool=L.pool.slice(0, Math.max(3, Math.ceil(L.pool.length*(.5+.25*s.wave))));
   const count=Math.min(10, 3+Math.floor(s.waveNum/3)+(s.players.length-1));
@@ -27,11 +28,12 @@ function startWave(w:World){
   if(s.waveNum>1) for(let i=0;i<3+s.waveNum;i++){ const t=pick(w,pool); if(ENEMIES[t].cost<=4) w.loose.push({type:t,at:rand(w,6,28)}); }
   if(w.rnd()<.3 || s.waveNum===2) w.loose.push({type:'zloty',at:rand(w,5,18)});
   emit(w,{k:'wave',a:s.waveNum,s:L.name});
-  if(s.waveNum>=3 && w.rnd()<.1) summonStrong(w);
+  return s.waveNum>=3 && w.rnd()<.1;
 }
+function nextWave(w:World){ if(route(w,'wave',()=>startWave(w))) summonStrong(w); }
 
 function offerPerks(w:World){
-  for(const p of w.s.players){ const bag=[...PERKS]; p.offer=[]; for(let i=0;i<3;i++) p.offer.push(bag.splice(Math.floor(w.rnd()*bag.length),1)[0].id); }
+  route(w,'perk',()=>{ for(const p of w.s.players){ const bag=[...PERKS]; p.offer=[]; for(let i=0;i<3;i++) p.offer.push(bag.splice(Math.floor(w.rnd()*bag.length),1)[0].id); } });
 }
 export function choosePerk(w:World,pid:number,id:string){
   const p=w.s.players.find(q=>q.id===pid); if(!p||!p.offer.includes(id)) return;
@@ -59,11 +61,11 @@ function advance(w:World){
     const t=BOSS_ORDER[w.bossIdx];
     s.level=LEVELS.findIndex(l=>l.boss===t); s.difficulty=1+w.bossIdx*.15; s.waveNum++; s.phase='boss'; spawnBoss(w,t); return;
   }
-  if(s.mode==='endless'){
+  if(isEndless(s.mode)){
     if(s.waveNum>0 && s.waveNum%5===0 && w.bossIdx < s.waveNum/5){ s.phase='boss'; spawnBoss(w,BOSS_ORDER[w.bossIdx%4]); return; }
-    startWave(w); return;
+    nextWave(w); return;
   }
-  if(s.wave<WAVES_PER_LEVEL){ startWave(w); return; }
+  if(s.wave<WAVES_PER_LEVEL){ nextWave(w); return; }
   if(L.boss && w.s.phase!=='clear'){ s.phase='boss'; spawnBoss(w,L.boss); return; }
 }
 
@@ -112,13 +114,13 @@ function stepWorldObjects(w:World,dt:number){
   const s=w.s, L=LEVELS[s.level];
   if(s.phase==='wave'){
     w.obstacleT-=dt*(1+GAS.speed*s.gas); // szybsza jazda = gęściej na drodze
-    if(w.obstacleT<=0){ w.obstacleT=rand(w,.6,1.4)/L.obstacleRate*(s.waveNum<3?1.5:1); const kind=pick(w,L.obstacles);
+    if(w.obstacleT<=0) route(w,'obstacle',()=>{ w.obstacleT=rand(w,.6,1.4)/L.obstacleRate*(s.waveNum<3?1.5:1); const kind=pick(w,L.obstacles);
       const r=kind==='klody'||kind==='bariera'?1.7:kind==='auto'||kind==='krowa'?1.4:kind==='pacholek'?.5:1.1;
-      s.obstacles.push({id:w.nextId++,kind,x:rand(w,-ROAD_HALF+1,ROAD_HALF-1),z:55,r,h:kind==='krowa'||kind==='auto'?1.6:1,hp:40,vz:0,hitBy:[]}); }
+      s.obstacles.push({id:w.nextId++,kind,x:rand(w,-ROAD_HALF+1,ROAD_HALF-1),z:55,r,h:kind==='krowa'||kind==='auto'?1.6:1,hp:40,vz:0,hitBy:[]}); });
   }
   if(s.phase==='wave'){
     w.wallT-=dt*(1+GAS.speed*s.gas);
-    if(w.wallT<=0){ w.wallT=rand(w,14,22); s.obstacles.push({id:w.nextId++,kind:'mur',x:0,z:58,r:1,h:1,hp:999,vz:0,hitBy:[]}); emit(w,{k:'msg',s:'SZLABAN NA CAŁĄ DROGĘ — SKACZ!'}); }
+    if(w.wallT<=0) route(w,'wall',()=>{ w.wallT=rand(w,14,22); s.obstacles.push({id:w.nextId++,kind:'mur',x:0,z:58,r:1,h:1,hp:999,vz:0,hitBy:[]}); emit(w,{k:'msg',s:'SZLABAN NA CAŁĄ DROGĘ — SKACZ!'}); });
   }
   for(const o of s.obstacles){
     o.z+=(o.vz-s.speed*(o.kind==='beczka'?.45:.75))*dt;

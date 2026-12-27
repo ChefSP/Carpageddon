@@ -116,3 +116,23 @@ export const ACHIEVEMENTS = [
   {id:'king', name:'Uratowane Święta', desc:'Pokonaj Króla Karpi', check:(s:Stats)=>s.king>=1},
 ];
 export interface Stats { kills:number; vehicles:number; bosses:number; bestCombo:number; gold:number; king:number; games:number; strong?:number; }
+
+/* ---------- kosmetyka: czapki i skórki za osiągnięcia i odrodzenia ---------- */
+export interface Cosmetic { id:string; name:string; ach?:string; rebirth?:number; }
+export const HATS:Cosmetic[]=[
+  {id:'auto',name:'Świąteczna (domyślna)'},
+  {id:'kask',name:'Kask Dziadka',ach:'k500'},
+  {id:'wedkarz',name:'Kapelusz Wędkarza',ach:'bus'},
+  {id:'kucharz',name:'Czapka Kucharza',ach:'gold'},
+  {id:'silacz',name:'Opaska Siłacza',ach:'strong'},
+  {id:'korona',name:'Korona Króla Karpi',ach:'king'},
+  {id:'rogi',name:'Rogi Odrodzonego',rebirth:1},
+  {id:'aureola',name:'Aureola Legendy',rebirth:3},
+];
+export interface Skin extends Cosmetic { color:number; metal?:boolean; glow?:number; }
+export const SKINS:Skin[]=[
+  {id:'ogien',name:'Ognista',color:0xff4a00,glow:0xffd030,ach:'combo'},
+  {id:'zloto',name:'Złoty Karp',color:0xffc61b,metal:true,ach:'king'},
+  {id:'neon',name:'Neon',color:0x16161f,glow:0x30ffe0,rebirth:1},
+  {id:'chrom',name:'Chrom',color:0xdfe6f0,metal:true,rebirth:2},
+];

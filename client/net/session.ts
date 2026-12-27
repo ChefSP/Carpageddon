@@ -1,5 +1,6 @@
 import { createWorld, addPlayer, setRebirth, type World } from '../../shared/sim/core';
 import { step, choosePerk } from '../../shared/sim/step';
+import { dayLevel, daySeed } from '../../shared/daily';
 import { moveBike } from '../../shared/sim/player';
 import { emptyInput, type Input, type State, type Ev, type Loadout, type Mode, type C2S, type S2C, type Player } from '../../shared/types';
 
@@ -9,7 +10,8 @@ export interface Session { readonly you:number; readonly online:boolean; update(
 export class LocalSession implements Session {
   readonly you=1; readonly online=false;
   w:World; private acc=0;
-  constructor(mode:Mode,level:number,loadout:Loadout){ this.w=createWorld(mode,level); setRebirth(this.w,loadout.rebirth||0); addPlayer(this.w,1,loadout); }
+  readonly day?:string;
+  constructor(mode:Mode,level:number,loadout:Loadout,day?:string){ this.day=day; this.w=day?createWorld(mode,dayLevel(day),daySeed(day)):createWorld(mode,level); setRebirth(this.w,loadout.rebirth||0); addPlayer(this.w,1,loadout); }
   private latch:Partial<Input>={};
   update(input:Input,dt:number){
     for(const k of ['jump','bomb','reload','horn','boost'] as const) if(input[k]) this.latch[k]=true;

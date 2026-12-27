@@ -1,7 +1,9 @@
 import { GAS, DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, type EnemyType, type VehicleType } from '../data';
 import type { State, Player, Enemy, Vehicle, Ev, Mode, Loadout } from '../types';
 
-export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; wallT:number; strongLevel:number; rnd:()=>number; bossIdx:number; rebirth:number; }
+export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; wallT:number; strongLevel:number; rnd:()=>number; bossIdx:number; rebirth:number; droute:Record<Route,()=>number>|null; startLevel:number; }
+// Wyzwanie dnia: osobny ciąg losowy na fale, przeszkody, szlabany i perki, żeby tempo gry ich nie mieszało.
+export type Route='wave'|'obstacle'|'wall'|'perk';
 
 export const clamp=(v:number,a:number,b:number)=>v<a?a:v>b?b:v;
 export const rand=(w:World,a:number,b:number)=>a+w.rnd()*(b-a);
@@ -15,12 +17,17 @@ export function nearestPlayer(w:World,x:number,z:number):Player|undefined{
 }
 
 export function createWorld(mode:Mode, level:number, seed=Date.now()):World{
-  let a=seed>>>0;
-  const rnd=()=>{ a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
-  return { rnd, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, bossIdx:0, rebirth:0,
+  const make=(n:number)=>{ let a=n>>>0; return ()=>{ a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; }; };
+  const rnd=make(seed);
+  // w wyzwaniu dnia trasa (fale, przeszkody, bonusy) ma osobny generator — walka jej nie przestawia
+  return { rnd, droute:mode==='daily'?{wave:make(seed^0x9e3779b9),obstacle:make(seed^0x517cc1b7),wall:make(seed^0x2545f491),perk:make(seed^0x6c8e9cf5)}:null, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, startLevel:mode==='daily'?level:0, bossIdx:0, rebirth:0,
     s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1, rebirth:0,
       players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[] } };
 }
+
+/** Wykonuje fragment „reżyserski” na generatorze trasy. */
+export function route<T>(w:World,ch:Route,fn:()=>T):T{ if(!w.droute) return fn(); const r=w.rnd; w.rnd=w.droute[ch]; try{ return fn(); } finally{ w.rnd=r; } }
+export const isEndless=(m:Mode)=>m==='endless'||m==='daily';
 
 /** Poziom odrodzenia świata (w co-opie ustala go gospodarz). */
 export function setRebirth(w:World,n:number){ w.rebirth=w.s.rebirth=clamp(Math.floor(n)||0,0,10); }
@@ -34,7 +41,7 @@ export function addPlayer(w:World, id:number, l:Loadout):Player{
     hp:maxHp, maxHp, alive:true, revive:0, downT:0, inv:2, lives:lvl('life',2),
     weapon:0, weapons, mag:WEAPONS.map(d=>Math.round(d.mag*(1+.12*lvl('mag')))), res:WEAPONS.map(d=>d.reserve), reloadT:0, fireT:0, spin:0,
     boost:100*(1+.15*lvl('nitro')), boostMax:100*(1+.15*lvl('nitro')), boosting:false, dashT:0, dashX:0, dashZ:1, dashHeld:false, ram:[], bombs:1+lvl('bombs',3), bombT:0, hornT:0, aimx:0, aimy:1.2, aimz:20, firing:false,
-    score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, hammer:0, hammerT:0, honks:0, honkT:0, strong:0, quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
+    score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, hammer:0, hammerT:0, honks:0, honkT:0, strong:0, hat:l.hat||'auto', quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
   w.s.players.push(p); return p;
 }
 export const perkCount=(p:Player,id:string)=>{ let n=0; for(const x of p.perks) if(x===id) n++; return n; };

@@ -21,7 +21,7 @@ button:disabled{opacity:.42;cursor:not-allowed}
 button.primary{background:var(--red);border-color:#ff8a70}
 button.primary:hover:not(:disabled){background:#ff4a3a}
 button.sel{border-color:var(--acc);background:#3a3114}
-.main button{text-align:left;font-size:min(24px,3.6vh);padding:1.1vh 22px;width:290px;transform:skewX(-7deg)}
+.main button{text-align:left;font-size:min(24px,3.6vh);padding:1.1vh 22px;width:310px;white-space:nowrap;transform:skewX(-7deg)}
 .main button:hover{transform:skewX(-7deg) translateX(8px)}
 .foot{position:absolute;right:18px;bottom:14px;text-align:right;font-size:13px;opacity:.85;text-shadow:0 1px 3px #000;line-height:1.7}
 .screen{position:absolute;inset:3vh 50%;transform:translateX(-50%);width:min(980px,94vw);left:0;right:auto;margin-left:50vw;background:var(--panel);border:2px solid var(--line);border-radius:10px;display:flex;flex-direction:column;backdrop-filter:blur(8px)}
@@ -157,3 +157,10 @@ body.touch .key{display:none}
 
 .extras button.ver{font-size:14px;padding:7px 12px}.ver b{color:var(--red)}
 ul.log{padding-left:20px;line-height:1.7;font-size:15px}
+
+#reconnect{position:fixed;inset:0;z-index:45;background:#0b0d18ee;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:20px;text-align:center}
+#reconnect.hidden{display:none}#reconnect .fish{font-size:56px;animation:blink 1s infinite}
+i.dot{display:inline-block;width:13px;height:13px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid #fff8}
+button small{display:block;font-size:11px;opacity:.75}
+.extras button.back{border-color:#60ffb0}
+@media (max-height:560px){.main button{padding:7px 14px}.extras{gap:5px;top:8px;right:8px}.extras button.ver{font-size:12px;padding:5px 9px}}

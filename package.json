@@ -6,7 +6,7 @@
     "build": "vite build && node scripts.mjs",
     "start": "node dist/server.js",
     "dev": "tsx watch server/index.ts & vite",
-    "test": "tsx tests/sim.ts && tsc --noEmit"
+    "test": "tsx tests/sim.ts && tsx tests/dash.ts && tsx tests/features.ts && tsc --noEmit"
   },
   "keywords": [],
   "author": "",

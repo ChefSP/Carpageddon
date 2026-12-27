@@ -1,4 +1,4 @@
-import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost } from '../shared/data';
+import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost, HATS, SKINS, type Cosmetic } from '../shared/data';
 import { emptyInput, type Input, type State, type Ev, type Mode, type S2C, type RoomInfo, type Score } from '../shared/types';
 import { WAVES_PER_LEVEL } from '../shared/sim/step';
 import { GameView } from './render/view';
@@ -7,8 +7,10 @@ import { PICKUP_INFO } from './render/models';
 import { AudioSys } from './audio/audio';
 import { LocalSession, NetSession, Connection, type Session } from './net/session';
 import { runCheat, CHEAT_HELP } from './ui/cheats';
-import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart } from './ui/save';
+import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart, unlocked } from './ui/save';
 import { CHANGELOG } from '../shared/changelog';
+import { dayKey, dayLevel } from '../shared/daily';
+import { guideHtml } from './ui/guide';
 import { Account } from './ui/account';
 import { touch, isTouch, initTouch, resetTouch, goFullscreen } from './ui/touch';
 
@@ -34,7 +36,7 @@ const pressed=new Set<string>();
 addEventListener('keydown',e=>{
   if((e.target as HTMLElement).tagName==='INPUT'){ if(e.code==='Enter'&&screen==='account'&&!session) menu.querySelector<HTMLButtonElement>('[data-act=login]')?.click(); return; }
   audio.unlock(); secretKeys(e.code);
-  if(e.code==='Backquote'&&session&&!ended){ e.preventDefault(); if(session.online) toast('Kody działają tylko w grze solo'); else openCheats(); return; }
+  if(e.code==='Backquote'&&session&&!ended){ e.preventDefault(); if(session.online||(session as LocalSession).day) toast('Kody działają tylko w zwykłej grze solo'); else openCheats(); return; }
   if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   if(!keys.has(e.code)) pressed.add(e.code);
   keys.add(e.code);
@@ -119,13 +121,21 @@ function rebirthCard(){
   return `<div class="card ${ok?'sel':''}" style="margin-bottom:12px"><h3>☠ Odrodzenie ${r?`— poziom ${r}`:''}</h3><p>Zaczynasz od zera (łuski, motocykle, broń, ulepszenia, lokacje). Zostają osiągnięcia, statystyki i lakier. Na poziomie ${n}: karpie i bossowie +${35*n}% życia, biją o ${20*n}% mocniej, a łuski z gry +${25*n}%.</p>
     <button data-act="rebirth" ${ok?'':'disabled'}>${r>=10?'Maksymalny poziom':ok?'Odródź się':'🔒 Pokonaj Króla Karpi'}</button></div>`;
 }
-function show(name:string){ if(name==='changelog'){ try{ localStorage.setItem('carp.seen',CHANGELOG[0].v); }catch{} } screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); }
+function cosmeticBtn(c:Cosmetic,sel:boolean,attr:string,dot=''){
+  const ok=unlocked(save,c), need=c.ach?`osiągnięcie „${ACHIEVEMENTS.find(a=>a.id===c.ach)!.name}”`:`odrodzenie ${c.rebirth}`;
+  return `<button class="${sel?'sel':''}" ${ok?attr:'disabled'}>${dot?`<i class="dot" style="background:${dot}"></i>`:''}${ok?'':'🔒 '}${c.name}${ok?'':`<small>${need}</small>`}</button>`;
+}
+/* ---------- aplikacja (PWA) ---------- */
+let installPrompt:any=null; const standalone=matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches&&!document.fullscreenElement;
+addEventListener('beforeinstallprompt',(e:Event)=>{ e.preventDefault(); installPrompt=e; });
+if(import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(()=>{});
+function show(name:string){ if(name==='changelog'){ try{ localStorage.setItem('carp.seen',CHANGELOG[0].v); }catch{} } screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); if(name==='daily') loadDaily(); }
 const header=(title:string,back='main',extra='')=>`<header><button data-go="${back}">← Wróć</button><h2>${title}</h2><div>${extra||`<span class="money">🐟 ${save.scales} łusek</span>`}</div></header>`;
-const modeNames:Record<Mode,string>={campaign:'Droga do Piekła',endless:'Niekończąca Wigilia',bossrush:'Parada Bossów'};
+const modeNames:Record<Mode,string>={campaign:'Droga do Piekła',endless:'Niekończąca Wigilia',bossrush:'Parada Bossów',daily:'Wyzwanie dnia'};
 function modeCards(cur:Mode,curLevel:number,host:boolean){
-  const desc:Record<Mode,string>={campaign:'Kampania: 7 lokacji, 4 bossów, ratuj Święta.',endless:'Fale bez końca. Co 5 fal boss. Bij rekordy.',bossrush:'Czterech bossów pod rząd. Tylko dla twardzieli.'};
+  const desc:Record<Mode,string>={campaign:'Kampania: 7 lokacji, 4 bossów, ratuj Święta.',endless:'Fale bez końca. Co 5 fal boss. Bij rekordy.',bossrush:'Czterech bossów pod rząd. Tylko dla twardzieli.',daily:''};
   const rushLocked=!save.stats.bosses;
-  return `<div class="grid">${(Object.keys(modeNames) as Mode[]).map(m=>{ const lock=m==='bossrush'&&rushLocked; return `<div class="card ${cur===m?'sel':''} ${lock?'lock':host?'click':''}" ${lock||!host?'':`data-mode="${m}"`}><h3>${modeNames[m]}</h3><p>${lock?'🔒 Pokonaj pierwszego bossa.':desc[m]}</p></div>`; }).join('')}</div>
+  return `<div class="grid">${(Object.keys(modeNames) as Mode[]).filter(m=>m!=='daily').map(m=>{ const lock=m==='bossrush'&&rushLocked; return `<div class="card ${cur===m?'sel':''} ${lock?'lock':host?'click':''}" ${lock||!host?'':`data-mode="${m}"`}><h3>${modeNames[m]}</h3><p>${lock?'🔒 Pokonaj pierwszego bossa.':desc[m]}</p></div>`; }).join('')}</div>
   ${cur==='campaign'?`<h4>Start od lokacji</h4><div class="row">${LEVELS.map((l,i)=>`<button ${i>save.level||!host?'disabled':''} class="${curLevel===i?'sel':''}" data-level="${i}">${i>save.level?'🔒 ':''}${i+1}. ${l.name}</button>`).join('')}</div>`:''}`;
 }
 const controls=isTouch?`<div>Lewy kciuk: jazda · SKOK i SZARŻA z prawej · strzela samo, a palcem w cel celujesz sam</div>`:`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>W</kbd> przy limicie: pełny gaz · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza · <kbd>&#96;</kbd> kody</div>`;
@@ -134,15 +144,19 @@ function render(){
   if(session){ return renderOverlay(); }
   const S=save;
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
-    <button class="primary" data-go="play">▶ PLAY</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
-    <div class="extras"><button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.news?`<div class="news">📣 ${esc(account.news)}</div>`:''}${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
+    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button>${standalone?'':'<button class="ver" data-act="install">📲 Zainstaluj grę</button>'}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.news?`<div class="news">📣 ${esc(account.news)}</div>`:''}${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
     <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
   else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}
     <div class="row" style="margin-top:20px"><button class="primary" data-act="solo" style="font-size:28px">▶ ODPAL SILNIK</button></div><p style="opacity:.8;font-size:14px;line-height:2">${controls}</p></div></div>`;
   else if(screen==='garage') menu.innerHTML=`<div class="screen side">${header('GARAŻ')}<div class="body">
     <h4>Motocykle</h4>${BIKES.map((b,i)=>{ const own=S.bikes.includes(i); return `<div class="card ${S.bike===i?'sel':''}" style="margin-bottom:8px"><h3>${b.name}</h3><p>${b.desc}<br>Pancerz ${b.hp} · Zwrotność ${Math.round(b.handling*100)}% · Przyspieszenie ${Math.round(b.accel*100)}%</p><button data-bike="${i}" ${!own&&S.scales<b.cost?'disabled':''}>${S.bike===i?'✓ Wybrany':own?'Wybierz':`Kup za ${b.cost}`}</button></div>`; }).join('')}
     <h4>Lakier</h4><div class="row">${PAINTS.map(c=>`<div class="swatch ${S.color===c?'sel':''}" data-paint="${c}" style="background:#${c.toString(16).padStart(6,'0')}"></div>`).join('')}</div>
+    <h4>Skórki</h4><div class="row">${SKINS.map(k=>cosmeticBtn(k,S.color===k.color,`data-paint="${k.color}"`,`#${k.color.toString(16).padStart(6,'0')}`)).join('')}</div>
+    <h4>Czapki</h4><div class="row">${HATS.map(h=>cosmeticBtn(h,S.hat===h.id,`data-hat="${h.id}"`)).join('')}</div>
     <h4>Arsenał</h4>${WEAPONS.map((w,i)=>{ const own=S.weapons.includes(i); return `<div class="card" style="margin-bottom:8px"><h3>${i+1}. ${w.name}</h3><p>${w.desc}</p>${own?'<b class="money">✓ W arsenale</b>':`<button data-weapon="${i}" ${S.scales<w.cost?'disabled':''}>Kup za ${w.cost}</button>`}</div>`; }).join('')}</div></div>`;
+  else if(screen==='guide') menu.innerHTML=`<div class="screen">${header('PORADNIK')}<div class="body">${guideHtml()}</div></div>`;
+  else if(screen==='daily') menu.innerHTML=dailyHtml();
   else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
   else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO')}<div class="body"><p class="money">${esc(account.status)}</p>
     ${account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button data-act="logout">Wyloguj</button></div>`
@@ -188,14 +202,15 @@ menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
 });
 menu.addEventListener('click',async e=>{
   audio.unlock();
-  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-mode],[data-level],[data-bike],[data-paint],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
+  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
   if(!t||(t as HTMLButtonElement).disabled) return;
   const d=t.dataset; audio.play('ui');
-  if(d.go){ if(d.go==='leave'){ conn.send({t:'leave'}); lobbyInfo=null; return show('multiplayer'); } return show(d.go); }
+  if(d.go){ if(d.go==='leave'){ forgetRoom(); conn.send({t:'leave'}); lobbyInfo=null; return show('multiplayer'); } return show(d.go); }
   if(d.mode){ mode=d.mode as Mode; if(screen==='lobby') conn.send({t:'settings',mode,level:startLevel}); }
   if(d.level){ startLevel=+d.level; if(screen==='lobby') conn.send({t:'settings',mode:lobbyInfo!.mode,level:startLevel}); }
   if(d.bike){ const i=+d.bike; if(!save.bikes.includes(i)){ if(save.scales<BIKES[i].cost) return; save.scales-=BIKES[i].cost; save.bikes.push(i); audio.play('buy'); } save.bike=i; }
   if(d.paint) save.color=+d.paint;
+  if(d.hat) save.hat=d.hat;
   if(d.weapon){ const i=+d.weapon; if(!save.weapons.includes(i)&&save.scales>=WEAPONS[i].cost){ save.scales-=WEAPONS[i].cost; save.weapons.push(i); audio.play('buy'); } }
   if(d.up){ const l=save.upgrades[d.up]||0, c=upgradeCost(d.up,l); if(save.scales>=c&&l<UPGRADES.find(u=>u.id===d.up)!.max){ save.scales-=c; save.upgrades[d.up]=l+1; audio.play('buy'); } }
   if(d.q){ save.settings.quality=d.q as 'low'; view.setQuality(d.q); }
@@ -203,6 +218,9 @@ menu.addEventListener('click',async e=>{
   switch(d.act){
     case 'logo': if(++logoClicks===12) secret('logo',300,'Karp wigilijny cię pozdrawia'); return;
     case 'solo': return startSolo();
+    case 'daily': return startDaily();
+    case 'install': if(installPrompt){ installPrompt.prompt(); installPrompt=null; return; } show('guide'); $('#appinfo').scrollIntoView(); return;
+    case 'rejoin': roomKey=savedRoom(); return void reconnect();
     case 'login': case 'register': return void account.enter(d.act,$<HTMLInputElement>('#acnick').value,$<HTMLInputElement>('#acpass').value);
     case 'rebirth': if(!confirm('Odrodzić się? Łuski, motocykle, broń i ulepszenia przepadną.')) return; if(rebirth(save)){ startLevel=0; audio.play('buy'); } break;
     case 'restart': if(!confirm('Zresetować CAŁY postęp?')||!confirm('Na pewno? Tego nie da się cofnąć.')) return; restart(save); startLevel=0; break;
@@ -219,7 +237,7 @@ menu.addEventListener('click',async e=>{
     case 'copy': navigator.clipboard?.writeText(lobbyInfo!.code).catch(()=>{}); return;
     case 'resume': return togglePause();
     case 'quit': return quit();
-    case 'again': { const s=session!; if(s.online){ conn.send({t:'start'}); return; } endSession(); return startSolo(); }
+    case 'again': { const s=session!; if(s.online){ conn.send({t:'start'}); return; } const day=(s as LocalSession).day; endSession(); return day?startDaily():startSolo(); }
   }
   persist(save); render();
 });
@@ -237,23 +255,89 @@ conn.on=(m:S2C)=>{
   else if(m.t==='joined'){ myNetId=m.you; netError=''; }
   else if(m.t==='lobby'){ lobbyInfo=m; mode=m.mode; startLevel=m.level; if(!session){ screen='lobby'; render(); } else if(ended) render(); }
   else if(m.t==='start'){ if(session) endSession(); begin(new NetSession(conn,myNetId)); }
-  else if(m.t==='error'){ netError=m.msg; if(session) toast(m.msg); else render(); }
+  else if(m.t==='session') onSession(m);
+  else if(m.t==='error'){ if(reconnecting){ answered?.(); return giveUp(m.msg); } netError=m.msg; if(session) toast(m.msg); else render(); }
   else (session as NetSession|null)?.receive?.(m);
 };
-conn.onClose=()=>{ netError='Utracono połączenie z serwerem.'; lobbyInfo=null; rooms=[]; if(session?.online){ finishRun(); endSession(); screen='multiplayer'; render(); } else if(screen==='lobby'){ screen='multiplayer'; render(); } };
+conn.onClose=()=>{
+  if(reconnecting) return;
+  if(roomKey&&!ended&&(session?.online||screen==='lobby')) return void reconnect();
+  forgetRoom(); netError='Utracono połączenie z serwerem.'; lobbyInfo=null; rooms=[];
+  if(session?.online){ endSession(); screen='multiplayer'; render(); } else if(screen==='lobby'){ screen='multiplayer'; render(); }
+};
 
 /* ================= PRZEBIEG GRY ================= */
 let earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0};
+/* ---------- wyzwanie dnia: wszyscy jadą tym samym motocyklem, tą samą trasą ---------- */
+let dailyBoard:{day:string;list:{name:string;score:number;kills:number;wave:number}[];last:{name:string;score:number}[]}|null=null, dailyError='';
+function startDaily(){ const day=dayKey(); begin(new LocalSession('daily',0,{...loadout(save),bike:0,upgrades:{},weapons:[0,1,2],rebirth:0},day)); }
+type Run={day:string;score:number;kills:number;wave:number};
+function pendingRun():Run|null{ try{ const r=JSON.parse(localStorage.getItem('carp.daily')||'null'); return r?.day===dayKey()?r:null; }catch{ return null; } }
+function dailyBest(day:string):number{ try{ const r=JSON.parse(localStorage.getItem('carp.best')||'null'); return r?.day===day?+r.score:0; }catch{ return 0; } }
+function setPending(r:Run|null){ try{ r?localStorage.setItem('carp.daily',JSON.stringify(r)):localStorage.removeItem('carp.daily'); }catch{} }
+/** Wysyła zaległy wynik (jeśli jest konto) i pobiera tabelę. */
+async function loadDaily(){
+  const run=account.token?pendingRun():null;
+  let r=await account.daily(run||undefined);
+  if(run&&r&&(r.status===200||r.status===409)) setPending(null); else if(run&&r?.status===401) r=await account.daily();
+  if(r?.status===200){ dailyBoard=r.data; dailyError=''; } else dailyError='Nie mogę pobrać rankingu. Spróbuj za chwilę.';
+  if(screen==='daily'&&!session) render();
+}
+function dailyHtml(){
+  const day=dayKey(), L=LEVELS[dayLevel(day)], mine=dailyBest(day), b=dailyBoard?.day===day?dailyBoard:null;
+  return `<div class="screen">${header('WYZWANIE DNIA')}<div class="body"><p class="big">${day.split('-').reverse().join('.')} · start: ${L.name}</p>
+    <p>Ta sama trasa dla wszystkich. Wszyscy mają Rometa Komara, trzy bronie i zero ulepszeń. Jedziesz, aż padniesz. Liczy się Twój najlepszy wynik z dzisiaj, próbować możesz do woli. Nowa trasa o północy.</p>
+    <div class="row"><button class="primary" data-act="daily" style="font-size:24px">▶ JADĘ</button></div>
+    ${mine?`<p class="money">Twój dzisiejszy rekord: ${mine}</p>`:''}${account.nick?'':'<p class="err">Zaloguj się w zakładce KONTO, żeby trafić do rankingu.</p>'}
+    <h4>Dzisiejszy ranking</h4>${b?b.list.length?`<table><tr><th>#</th><th>Kierowca</th><th>Punkty</th><th>Karpie</th><th>Fala</th></tr>${b.list.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.name)}</td><td class="money">${+x.score}</td><td>${+x.kills}</td><td>${+x.wave}</td></tr>`).join('')}</table>`:'<p>Nikt jeszcze nie jechał. Bądź pierwszy.</p>':`<p>${dailyError||'Łączenie…'}</p>`}
+    ${b?.last.length?`<h4>Ostatnie podium</h4><p>${b.last.map((x,i)=>`${'🥇🥈🥉'.match(/./gu)![i]} ${esc(x.name)} — ${+x.score}`).join(' · ')}</p>`:''}</div></div>`;
+}
+
+/* ---------- powrót do pokoju po zerwaniu internetu ---------- */
+let roomKey:{code:string;key:string}|null=null, reconnecting=false, answered:(()=>void)|null=null, keptEarned:typeof earned|null=null;
+function savedRoom(){ try{ const r=JSON.parse(localStorage.getItem('carp.room')||'null'); return r&&Date.now()-r.at<175_000?r as {code:string;key:string;at:number}:null; }catch{ return null; } }
+function keepRoom(){ if(roomKey) try{ localStorage.setItem('carp.room',JSON.stringify({...roomKey,at:Date.now()})); }catch{} }
+function forgetRoom(){ roomKey=null; try{ localStorage.removeItem('carp.room'); }catch{} }
+setInterval(()=>{ if(!reconnecting&&conn.ws?.readyState===WebSocket.OPEN&&!ended) keepRoom(); },5000);
+const backRoom=()=>{ const r=savedRoom(); return r?`<button class="ver back" data-act="rejoin">↩ Wróć do pokoju ${esc(r.code)}</button>`:''; };
+async function reconnect(){
+  if(reconnecting||!roomKey) return;
+  reconnecting=true; $('#reconnect').classList.remove('hidden');
+  const until=Date.now()+150_000;
+  while(reconnecting&&Date.now()<until){
+    try{
+      await conn.open(); if(!reconnecting||!roomKey) return;
+      const got=new Promise<void>(res=>{ answered=res; setTimeout(res,5000); });
+      conn.send({t:'rejoin',code:roomKey.code,key:roomKey.key,loadout:loadout(save)}); await got;
+    }catch{ /* jeszcze nie ma sieci */ }
+    if(reconnecting) await new Promise(res=>setTimeout(res,2000));
+  }
+  if(reconnecting) giveUp('Nie udało się wrócić do pokoju.');
+}
+function giveUp(why:string){
+  reconnecting=false; $('#reconnect').classList.add('hidden'); forgetRoom(); conn.send({t:'leave'});
+  if(session?.online){ if(!ended) finishRun(); endSession(); }
+  lobbyInfo=null; netError=why; if(!session){ screen='multiplayer'; render(); }
+}
+$('#reconnect button').addEventListener('click',()=>giveUp(''));
+function onSession(m:Extract<S2C,{t:'session'}>){
+  roomKey={code:m.code,key:m.key}; keepRoom();
+  if(!reconnecting) return;
+  reconnecting=false; $('#reconnect').classList.add('hidden'); answered?.();
+  if(session?.online){ if(m.restored) keptEarned=earned; else if(!ended) finishRun(); session=null; endSession(); }
+}
+
 function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,loadout(save))); }
 function begin(s:Session){
   resetTouch(); goFullscreen(); stopCine(); account.event('game'); session=s; cheating=false; cheated=false; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k='';
   view.reset(); view.hideMenu(); menu.innerHTML=''; (document.activeElement as HTMLElement)?.blur();
   $('#hud').classList.remove('hidden'); document.body.classList.add('playing'); $('#banner').classList.remove('show'); $('#toast').innerHTML=''; $('#labels').innerHTML=''; floaters=[];
+  if(keptEarned){ earned=keptEarned; keptEarned=null; }
 }
 function endSession(){
   stopCine(); session?.destroy(); session=null; cheating=false; document.querySelector('#cheats')?.remove(); view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
 }
-function quit(){ const online=session?.online; if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
+function quit(){ const online=session?.online; if(online) forgetRoom(); if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
 function togglePause(){ paused=!paused; render(); }
 
 const rebirthBonus=(scales:number,r:number)=>Math.round(scales*.25*r);
@@ -263,6 +347,11 @@ function finishRun(){
   if(cheated){ persist(save); return []; } // testy nie psują rankingu, statystyk ani osiągnięć
   save.scales+=p.scales+rebirthBonus(p.scales,s.rebirth); save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.strong=(save.stats.strong||0)+(p.strong||0); save.stats.games++;
   if(p.score>0){ save.scores.push({name:save.name,score:p.score,kills:p.kills,wave:s.waveNum,mode:s.mode,players:s.players.length,date:new Date().toISOString().slice(0,10)}); save.scores.sort((a,b)=>b.score-a.score); save.scores=save.scores.slice(0,20); }
+  if(s.mode==='daily'&&session instanceof LocalSession&&session.day){
+    const date=session.day; if(p.score>dailyBest(date)) try{ localStorage.setItem('carp.best',JSON.stringify({day:date,score:p.score})); }catch{}
+    if(p.score>(pendingRun()?.score||0)) setPending({day:date,score:p.score,kills:p.kills,wave:s.waveNum});
+    loadDaily();
+  }
   const got=checkAchievements(save); persist(save); return got;
 }
 
@@ -382,7 +471,7 @@ let lastT=performance.now();
 function frame(now:number){
   const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
   try{
-    if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,save.color,screen==='garage'); pressed.clear(); }
+    if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,save.color,screen==='garage',save.hat); pressed.clear(); }
     else if(cine){ view.renderCine(cine,dt); if(cine.index!==cineStep){ cineStep=cine.index; cine.hold(audio.voice(cineStep)); } if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) stopCine(); pressed.clear(); }
     else if((paused||cheating)&&!session.online&&!ended){ pressed.clear(); }
     else {
@@ -394,7 +483,7 @@ function frame(now:number){
         onEvents(events,state); view.handleEvents(events,state);
         view.shakeScale=save.settings.shake?1:0;
         view.render(state,session.you,dt,input.fire); hud(state,dt);
-        if(!ended&&(state.phase==='over'||state.phase==='win')){ ended=true; mouseDown=false; gotAch=finishRun(); if(state.phase==='win') startCine(); else setTimeout(()=>{ if(session&&ended){ audio.intensity=0; render(); } },1400); }
+        if(!ended&&(state.phase==='over'||state.phase==='win')){ ended=true; mouseDown=false; try{ localStorage.removeItem('carp.room'); }catch{} gotAch=finishRun(); if(state.phase==='win') startCine(); else setTimeout(()=>{ if(session&&ended){ audio.intensity=0; render(); } },1400); }
       }
     }
   }catch(err){ console.error(err); toast('Błąd gry: '+(err as Error).message); }
@@ -406,5 +495,5 @@ try{
   view.setQuality(save.settings.quality); view.env.roadMode=save.settings.roadMode;
   render(); $('#loading').remove(); requestAnimationFrame(frame); account.start();
   initTouch($('#game'),()=>audio.unlock(),()=>{ if(session&&!ended) togglePause(); });
-  (window as any).__carp={ get state(){ return lastState; }, get session(){ return session; }, view };
+  (window as any).__carp={ get state(){ return lastState; }, get session(){ return session; }, view, conn };
 }catch(e){ console.error(e); $('#loading').innerHTML='<p>Nie udało się uruchomić grafiki 3D. Włącz WebGL / akcelerację sprzętową i odśwież stronę.</p>'; }

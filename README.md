@@ -34,6 +34,19 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 
 **Pełny gaz:** trzymaj W przy przednim limicie — świat przyspiesza, punkty rosną, przeszkody lecą szybciej.
 
+## Nowości 1.5
+- **Wyzwanie dnia:** ta sama trasa dla wszystkich (liczona z daty, czas polski), ten sam sprzęt, ranking tylko dla zalogowanych. Kody są wyłączone.
+- **Czapki i skórki:** w GARAŻU, za osiągnięcia i poziomy odrodzenia (`shared/data.ts`: `HATS`, `SKINS`).
+- **Poradnik:** przycisk w menu głównym (`client/ui/guide.ts`).
+- **Powrót do pokoju:** po zerwaniu sieci serwer trzyma Twoje miejsce przez 3 minuty.
+
+## Aplikacja i ikona
+- Android (Chrome): menu ⋮ → „Zainstaluj aplikację” albo przycisk w grze.
+- iPhone (Safari): Udostępnij → „Do ekranu początkowego”.
+- Komputer (Chrome/Edge): ikona instalacji w pasku adresu.
+
+Własna ikona: podmień `client/public/icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable.png` na swoje kwadratowe PNG o tych samych nazwach i rozmiarach (w maskable zostaw margines ok. 10% z każdej strony).
+
 ## Co jest w grze
 - **Tryby:** Droga do Piekła (7 lokacji, 4 bossów), Niekończąca Wigilia, Parada Bossów (po pokonaniu pierwszego bossa). Co-op do 4 graczy.
 - **13 rodzajów karpi**, 3 typy pojazdów, **4 bossów po 3 fazy**, 6 broni i bombki.
@@ -50,7 +63,7 @@ Na własnym komputerze (opcjonalnie):
 
     npm install
     npm run dev      # serwer + Vite na http://localhost:5173
-    npm test         # bot przechodzi kampanię + sprawdzenie typów
+    npm test         # boty, wyzwanie dnia i sprawdzenie typów
     node tests/net.mjs   # po npm run build: pokoje i ranking
 
 ## Architektura
@@ -65,6 +78,7 @@ Na własnym komputerze (opcjonalnie):
 Nowy karp: wpis w `ENEMIES`, zachowanie w `sim/enemies.ts`, dodatki wizualne w `render/models.ts`, potem dopisz go do `pool` lokacji.
 
 ## Znane ograniczenia
-- Brak ponownego łączenia po zerwaniu sieci (można dołączyć jeszcze raz kodem, ale z zerowym wynikiem).
+- Powrót do pokoju nie przetrwa restartu serwera (np. po wgraniu nowej wersji).
+- Wynik wyzwania dnia zgłasza przeglądarka, więc da się go sfałszować. Właściciel może wyczyścić ranking w panelu.
 - Postęp liczy gra w przeglądarce, więc ktoś obeznany może dopisać sobie łuski — przy grze ze znajomymi to nie przeszkadza.
 - Wszystkie modele i dźwięki powstają w kodzie. Biblioteki: three.js, ws i pg (MIT).

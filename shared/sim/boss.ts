@@ -1,9 +1,9 @@
 import { BOSSES, LEVELS, ROAD_HALF, type BossType, type Attack } from '../data';
-import { World, clamp, rand, pick, emit, nearestPlayer, alivePlayers, spawnEnemy, hurtPlayer, dropPickup } from './core';
+import { World, clamp, rand, pick, emit, nearestPlayer, alivePlayers, spawnEnemy, hurtPlayer, dropPickup, isEndless } from './core';
 import { spit, hazard, leap } from './enemies';
 
 export function spawnBoss(w:World,type:BossType){
-  const d=BOSSES[type]; const hp=Math.round(d.hp*(1+.7*(w.s.players.length-1))*(w.s.mode==='endless'?1+w.bossIdx*.35:1)*(1+.35*w.rebirth));
+  const d=BOSSES[type]; const hp=Math.round(d.hp*(1+.7*(w.s.players.length-1))*(isEndless(w.s.mode)?1+w.bossIdx*.35:1)*(1+.35*w.rebirth));
   w.s.boss={id:w.nextId++,type,x:0,y:3,z:60,vx:0,vy:0,vz:0,hp,maxHp:hp,phase:0,t:0,cd:2,step:0,act:'',actT:0,intro:4,tx:0,tz:18,flash:0,dying:0};
   emit(w,{k:'bossintro',s:type});
 }

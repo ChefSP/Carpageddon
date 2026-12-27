@@ -52,6 +52,10 @@ export class Account {
       else if(status===401) this.drop('Zaloguj się ponownie.');
     }catch{ this.schedule(15000); } finally{ this.busy=false; }
   }
+  /** Ranking wyzwania dnia; z `run` najpierw zgłasza wynik (wymaga konta). null = brak połączenia. */
+  async daily(run?:{day:string;score:number;kills:number;wave:number}):Promise<{status:number;data:any}|null>{
+    try{ return await this.call('daily',run); }catch{ return null; }
+  }
   event(type:'visit'|'game'|'ping'){ this.call('event',{type,cid:this.cid}).catch(()=>{}); }
 
   async enter(kind:'login'|'register',nick:string,password:string){

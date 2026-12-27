@@ -1,8 +1,8 @@
 import type { EnemyType, VehicleType, BossType, Upgrades } from './data';
-export type Mode = 'campaign'|'endless'|'bossrush';
+export type Mode = 'campaign'|'endless'|'bossrush'|'daily';
 export interface Input { seq:number; sx:number; sz:number; boost:boolean; jump:boolean; fire:boolean; reload:boolean; bomb:boolean; horn:boolean; weapon:number; ax:number; ay:number; az:number; }
 export const emptyInput = ():Input => ({seq:0,sx:0,sz:0,boost:false,jump:false,fire:false,reload:false,bomb:false,horn:false,weapon:0,ax:0,ay:1.2,az:20});
-export interface Loadout { name:string; bike:number; color:number; upgrades:Upgrades; weapons:number[]; rebirth?:number; }
+export interface Loadout { name:string; bike:number; color:number; upgrades:Upgrades; weapons:number[]; rebirth?:number; hat?:string; }
 export interface Player {
   id:number; name:string; bike:number; color:number; x:number; y:number; z:number; vx:number; vy:number; vz:number;
   hp:number; maxHp:number; alive:boolean; revive:number; downT:number; inv:number; lives:number;
@@ -10,7 +10,7 @@ export interface Player {
   boost:number; boostMax:number; boosting:boolean; dashT:number; dashX:number; dashZ:number; dashHeld:boolean; ram:number[]; bombs:number; bombT:number; hornT:number; aimx:number; aimy:number; aimz:number; firing:boolean;
   score:number; kills:number; vkills:number; combo:number; comboT:number; bestCombo:number; scales:number; gold:number;
   quad:number; shield:number; frenzy:number; slow:number;
-  perks:string[]; offer:string[]; up:Upgrades; god?:boolean; hammer:number; hammerT:number; honks:number; honkT:number; strong:number;
+  perks:string[]; offer:string[]; up:Upgrades; god?:boolean; hammer:number; hammerT:number; honks:number; honkT:number; strong:number; hat:string;
 }
 export interface Enemy { id:number; type:EnemyType; x:number; y:number; z:number; vx:number; vy:number; vz:number; hp:number; maxHp:number; t:number; cd:number; state:number; tx:number; tz:number; veh:number; flash:number; }
 export interface Vehicle { id:number; type:VehicleType; x:number; z:number; tx:number; tz:number; hp:number; maxHp:number; t:number; cd:number; cargo:number; pool:EnemyType[]; leaving:boolean; flash:number; open:number; }
@@ -35,9 +35,11 @@ export type C2S =
   | {t:'quick'; loadout:Loadout}
   | {t:'list'} | {t:'scores'} | {t:'ready'; ready:boolean} | {t:'start'} | {t:'leave'}
   | {t:'settings'; mode:Mode; level:number}
+  | {t:'rejoin'; code:string; key:string; loadout:Loadout}
   | {t:'input'; input:Input} | {t:'perk'; id:string} | {t:'ping'; at:number};
 export type S2C =
   | {t:'joined'; code:string; you:number}
+  | {t:'session'; code:string; key:string; restored:boolean}
   | {t:'lobby'; code:string; isPublic:boolean; mode:Mode; level:number; players:LobbyPlayer[]}
   | {t:'rooms'; rooms:RoomInfo[]} | {t:'scores'; scores:Score[]}
   | {t:'start'} | {t:'snap'; state:State; events:Ev[]; ack:number}

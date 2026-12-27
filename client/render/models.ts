@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENEMIES, BOSSES, type EnemyType, type BossType, type VehicleType } from '../../shared/data';
+import { ENEMIES, BOSSES, type EnemyType, type BossType, type VehicleType, SKINS } from '../../shared/data';
 import { box, ball, rock, cyl, cone, torus, cached, mesh, mat, metalMat, glowMat, textTexture, type Part } from './build';
 
 const shade=(c:number,k:number)=>new THREE.Color(c).multiplyScalar(k).getHex();
@@ -88,7 +88,8 @@ export function makeBoss(type:BossType):Fish{
 export interface Bike { root:THREE.Group; lean:THREE.Group; wheels:THREE.Mesh[]; gun:THREE.Group; muzzle:THREE.Object3D; }
 const wheelGeo=()=>cached('wheel',()=>[torus(0x17171a,[0,0,0],[.36,.36,.55],[0,Math.PI/2,0]),cyl(0xb8bcc4,[0,0,0],.14,.2,[0,0,Math.PI/2]),box(0x9aa0a8,[0,0,0],[.05,.62,.07]),box(0x9aa0a8,[0,0,0],[.05,.07,.62])]);
 export const isXmas=()=>{ const d=new Date(); return d.getMonth()===11&&d.getDate()>=6; };
-export function makeBike(kind:number,color:number):Bike{
+export function makeBike(kind:number,color:number,hat='auto'):Bike{
+  const skin=SKINS.find(k=>k.color===color);
   const root=new THREE.Group(), lean=new THREE.Group(); root.add(lean);
   const fat=kind===2?1.45:1, long=kind===2?1.2:1, sport=kind===3;
   const dark=0x26282e, chrome=0xc9ced6;
@@ -111,8 +112,17 @@ export function makeBike(kind:number,color:number):Bike{
   if(sport) P.push(ball(color,[0,.82,.55],[.3,.33,.45]),box(0x9fd8ff,[0,1.16,.66],[.36,.26,.04],[-.6,0,0]),box(color,[0,.78,-.85],[.2,.1,.4],[.5,0,0]));
   if(kind===2) P.push(cyl(chrome,[-.36,.4,-.45],.07,1.1,[Math.PI/2,0,0]),box(0x3a2418,[.34,.72,-.62],[.18,.34,.44]),box(0x3a2418,[-.34,.72,-.62],[.18,.34,.44]));
   if(kind===0) P.push(box(0x8a6a3a,[0,.95,-.8],[.42,.26,.34]),cyl(chrome,[0,1.05,.68],.02,.3));
-  if(isXmas()) P.push(cone(0xd01818,[0,2.16,sport?-.08:-.22],.2,.44,[-.5,0,0]),ball(0xffffff,[0,2.33,sport?-.2:-.34],.08),torus(0xffffff,[0,1.98,sport?-.03:-.18],[.2,.2,.22],[Math.PI/2,0,0]));
-  lean.add(mesh(cached(`bike${kind}:${color}`,()=>P)));
+  const hy=1.82, hz=sport?-.02:-.17; // czubek głowy kierowcy
+  if(hat==='auto'&&isXmas()) P.push(cone(0xd01818,[0,hy+.34,hz-.06],.2,.44,[-.5,0,0]),ball(0xffffff,[0,hy+.51,hz-.18],.08),torus(0xffffff,[0,hy+.16,hz-.01],[.2,.2,.22],[Math.PI/2,0,0]));
+  if(hat==='kask') P.push(ball(0x5c6b3a,[0,hy+.07,hz],[.31,.25,.32]),torus(0x2a2a20,[0,hy+.02,hz],[.3,.3,.18],[Math.PI/2,0,0]));
+  if(hat==='wedkarz') P.push(cyl(0x7a8a4a,[0,hy+.14,hz],.37,.05),cyl(0x6a7a3a,[0,hy+.26,hz],.21,.2),torus(0xd8a030,[0,hy+.19,hz],[.21,.21,.2],[Math.PI/2,0,0]));
+  if(hat==='kucharz') P.push(cyl(0xf6f6f6,[0,hy+.28,hz],.17,.3),ball(0xffffff,[0,hy+.5,hz],[.3,.19,.3]));
+  if(hat==='silacz') P.push(torus(0xd8261c,[0,hy+.04,hz],[.28,.28,.55],[Math.PI/2,0,0]),box(0xd8261c,[0,hy,hz-.34],[.1,.08,.22],[-.4,0,0]));
+  if(hat==='korona') P.push(cyl(0xffcc20,[0,hy+.2,hz],.2,.15),...[0,1,2,3,4].map(i=>cone(0xffcc20,[Math.cos(i*1.256)*.17,hy+.36,hz+Math.sin(i*1.256)*.17],.06,.2)),ball(0xff3060,[0,hy+.2,hz+.2],.05));
+  if(hat==='rogi') P.push(cone(0xb01818,[.2,hy+.28,hz],.09,.36,[0,0,-.45]),cone(0xb01818,[-.2,hy+.28,hz],.09,.36,[0,0,.45]));
+  lean.add(mesh(cached(`bike${kind}:${color}:${hat}`,()=>P),skin?.metal?metalMat:mat));
+  if(hat==='aureola') lean.add(mesh(cached('halo',()=>[torus(0xffe870,[0,2.3,-.15],[.27,.27,.3],[Math.PI/2,0,0])]),glowMat,false));
+  if(skin?.glow){ const g=skin.glow; lean.add(mesh(cached('skin:'+skin.id+fat+long,()=>[1,-1].flatMap(x=>[box(g,[x*.17*fat,.55,0],[.04,.07,1.15*long]),box(g,[x*.16*fat,.72,-.72*long],[.04,.05,.34]),ball(g,[x*.2*fat,.84,.22],[.06,.05,.3])])),glowMat,false)); }
   lean.add(mesh(cached('headlight',()=>[ball(0xfff3c0,[0,.98,.72],[.13,.13,.09])]),glowMat,false));
   lean.add(mesh(cached('tail-light',()=>[box(0xff2020,[0,.74,-.92],[.18,.07,.05])]),glowMat,false));
   const wheels=[.82*long,-.72*long].map((z,i)=>{ const w=mesh(wheelGeo()); w.position.set(0,.45,z); w.scale.x=i?fat*1.4:fat; lean.add(w); return w; });

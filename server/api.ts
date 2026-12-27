@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { scrypt, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Store, User } from './store';
+import { dayKey } from '../shared/daily';
 
 const kdf=promisify(scrypt) as (p:string,s:string,n:number)=>Promise<Buffer>;
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -28,9 +29,14 @@ export function makeApi(store:Store, live:Live){
   const isOwner=(req:IncomingMessage)=>{ const set=process.env.OWNER_PASSWORD; if(!set) return false; return timingSafeEqual(Buffer.from(sha(decode(String(req.headers['x-owner-key']||'')))),Buffer.from(sha(set))); };
   const cleanLinks=(l:any)=>(Array.isArray(l)?l:[]).slice(0,12).map((x:any)=>({label:String(x?.label||'').trim().slice(0,30),url:String(x?.url||'').trim().slice(0,200)})).filter(x=>x.label&&/^https?:\/\/[^\s"'<>]+$/i.test(x.url));
 
+  interface Daily { day:string; list:{key:string;name:string;score:number;kills:number;wave:number}[]; last?:{name:string;score:number}[]; }
+  const daily=():Daily=>{ const day=dayKey(), d:Daily|undefined=store.kv.daily; if(d?.day===day) return d; return {day,list:[],last:d?.list.slice(0,3).map(({name,score})=>({name,score}))}; };
+  const publicDaily=(d:Daily)=>({day:d.day,list:d.list.slice(0,20).map(({key,...x})=>x),last:d.last||[]});
+
   async function route(req:IncomingMessage,url:string):Promise<[number,unknown]>{
     const ip=String(req.headers['cf-connecting-ip']||req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();
     if(url==='/api/public') return [200,{links:store.kv.links||[],news:store.kv.news||''}];
+    if(url==='/api/daily'&&req.method==='GET') return [200,publicDaily(daily())];
     if(url==='/api/me'){ const u=userOf(req); return u?[200,{nick:u.nick,save:u.save,rev:u.rev,gift:await takeGift(u)}]:[401,{error:'Zaloguj się ponownie.'}]; }
     if(url.startsWith('/api/owner/')){
       if(!process.env.OWNER_PASSWORD) return [404,{error:'Panel wyłączony: ustaw zmienną OWNER_PASSWORD na serwerze.'}];
@@ -47,7 +53,7 @@ export function makeApi(store:Store, live:Live){
       switch(b.do){
         case 'links': await store.setKV('links',cleanLinks(b.links)); break;
         case 'news': await store.setKV('news',String(b.news||'').slice(0,200)); break;
-        case 'clearScores': await store.setKV('scores',[]); break;
+        case 'clearScores': await store.setKV('scores',[]); await store.setKV('daily',{day:dayKey(),list:[]}); break;
         case 'delScore': await store.setKV('scores',(store.kv.scores||[]).filter((_:unknown,i:number)=>i!==b.index)); break;
         case 'delete': if(u) await store.deleteUser(u.key); break;
         case 'ban': if(u){ u.banned=!u.banned; if(u.banned) u.tokens=[]; await store.saveUser(u); } break;
@@ -87,6 +93,13 @@ export function makeApi(store:Store, live:Live){
     }
     const u=userOf(req); if(!u) return [401,{error:'Zaloguj się ponownie.'}];
     if(url==='/api/logout'){ const h=sha((req.headers.authorization||'').replace(/^Bearer /,'')); u.tokens=u.tokens.filter(t=>t!==h); await store.saveUser(u); return [200,{ok:true}]; }
+    if(url==='/api/daily'){
+      const d=daily(), n=(v:unknown,max:number)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));
+      if(b.day!==d.day) return [409,{error:'To wyzwanie już się skończyło.'}];
+      const e={key:u.key,name:u.nick,score:n(b.score,5e7),kills:n(b.kills,1e5),wave:n(b.wave,999)}, i=d.list.findIndex(x=>x.key===u.key);
+      if(e.score>0&&(i<0||d.list[i].score<e.score)){ if(i>=0) d.list.splice(i,1); d.list.push(e); d.list.sort((x,y)=>y.score-x.score); d.list=d.list.slice(0,100); await store.setKV('daily',d); }
+      return [200,publicDaily(d)];
+    }
     if(url==='/api/save'){
       const did=String(b.did||'').slice(0,40);
       // konflikt tylko, gdy od naszej ostatniej wersji pisało inne urządzenie

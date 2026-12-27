@@ -81,10 +81,10 @@ export class GameView {
     this.bullets.count=0; this.laser.geometry.setDrawRange(0,0); this.marker.visible=false;
   }
 
-  showMenu(dt:number,bike:number,color:number,garage:boolean){
+  showMenu(dt:number,bike:number,color:number,garage:boolean,hat='auto'){
     this.time+=dt; this.env.setLevel(0);
-    const key=bike+':'+color;
-    if(key!==this.menuKey||!this.menuBike){ if(this.menuBike) this.scene.remove(this.menuBike.root); this.menuBike=makeBike(bike,color); this.menuKey=key; this.scene.add(this.menuBike.root); }
+    const key=bike+':'+color+':'+hat;
+    if(key!==this.menuKey||!this.menuBike){ if(this.menuBike) this.scene.remove(this.menuBike.root); this.menuBike=makeBike(bike,color,hat); this.menuKey=key; this.scene.add(this.menuBike.root); }
     const b=this.menuBike.root; b.visible=true; b.position.set(0,0,0); b.rotation.y=garage?this.time*.6:Math.sin(this.time*.3)*.25;
     for(const w of this.menuBike.wheels) w.rotation.x+=dt*(garage?0:14);
     this.env.update(dt,garage?0:14,0); this.fx.update(dt,garage?0:14);
@@ -141,7 +141,7 @@ export class GameView {
     const camQ=this.camera.quaternion;
 
     this.sync(this.players,s.players,p=>{
-      const b=makeBike(p.bike,p.color);
+      const b=makeBike(p.bike,p.color,p.hat);
       const revive=new THREE.Mesh(new THREE.TorusGeometry(1.6,.12,8,32),new THREE.MeshBasicMaterial({color:0x50ff80,toneMapped:false})); revive.rotation.x=Math.PI/2; revive.position.y=.15; b.root.add(revive);
       const shield=new THREE.Mesh(new THREE.IcosahedronGeometry(1.7,1),new THREE.MeshBasicMaterial({color:0x60ffe0,wireframe:true,transparent:true,opacity:.45})); shield.position.y=1; b.root.add(shield);
       const hammers=makeHammers(); b.root.add(hammers);
