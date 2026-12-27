@@ -19,7 +19,7 @@ export class GameView {
   private pickups=new Map<number,THREE.Object3D>(); private obstacles=new Map<number,THREE.Object3D>(); private hazards=new Map<number,THREE.Mesh>(); private boss?:{id:number;fish:Fish;truck?:Truck};
   private bullets:THREE.InstancedMesh; private bigShots=new Map<number,THREE.Object3D>(); private wrecks:{o:THREE.Object3D;v:THREE.Vector3;spin:THREE.Vector3;life:number}[]=[];
   private laser:THREE.LineSegments; private marker:THREE.Mesh; private camPos=new THREE.Vector3(0,7,-12); private look=new THREE.Vector3(0,1,8); private sun:THREE.DirectionalLight;
-  menuBike?:Bike; private menuKey=''; private time=0; lookBack=false; shakeScale=1;
+  photo?:{yaw:number;pitch:number;dist:number}; menuBike?:Bike; private menuKey=''; private time=0; lookBack=false; shakeScale=1;
 
   constructor(canvas:HTMLCanvasElement){
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
@@ -100,6 +100,8 @@ export class GameView {
   renderCine(c:{camera:THREE.PerspectiveCamera;scene:THREE.Scene;update(dt:number):void},dt:number){
     c.camera.aspect=innerWidth/innerHeight; c.camera.updateProjectionMatrix(); c.update(dt); this.renderer.render(c.scene,c.camera);
   }
+  /** Świeża klatka do zapisania jako zdjęcie. */
+  snapshot(){ this.draw(); return this.renderer.domElement; }
   private draw(){ if(this.useBloom) this.composer.render(); else this.renderer.render(this.scene,this.camera); }
 
   handleEvents(events:Ev[],s:State){
@@ -262,6 +264,8 @@ export class GameView {
     }
     this.camera.position.copy(this.camPos); const sh=this.fx.shake**2*.7*this.shakeScale; this.camera.position.x+=(Math.random()-.5)*sh; this.camera.position.y+=(Math.random()-.5)*sh;
     this.camera.lookAt(this.look);
+    if(this.photo&&me){ const ph=this.photo, flat=Math.cos(ph.pitch)*ph.dist;
+      this.camera.position.set(me.x+Math.sin(ph.yaw)*flat,me.y+1.2+Math.sin(ph.pitch)*ph.dist,me.z-Math.cos(ph.yaw)*flat); this.camera.lookAt(me.x,me.y+1.2,me.z); this.marker.visible=false; }
     this.draw();
     void firing; void LEVELS; void makeBar;
   }

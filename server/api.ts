@@ -1,3 +1,8 @@
+import webpush from 'web-push';
+import { translator } from '../shared/i18n';
+import en from '../shared/lang/en.json';
+import de from '../shared/lang/de.json';
+import uk from '../shared/lang/uk.json';
 // HTTP API: konta, zapis postępu, dane publiczne i panel właściciela.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { scrypt, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
@@ -12,6 +17,9 @@ const ONLINE_MS=150_000;
 
 export interface Live { rooms:()=>{code:string;players:string[];playing:boolean;isPublic:boolean}[]; roomOf:(userKey:string)=>{code:string;playing:boolean;full:boolean}|null; closeRoom:(code:string)=>void; }
 const CHAMP_REWARD=500;
+// tylko prawdziwe usługi powiadomień — serwer nie może wysyłać żądań pod dowolny adres z przeglądarki
+const PUSH_HOSTS=/(^|\.)(googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/;
+const TR:Record<string,(s:string)=>string>={en:translator(en),de:translator(de),uk:translator(uk)};
 
 export function makeApi(store:Store, live:Live){
   const active=new Map<string,{at:number;nick?:string}>(); // kto ma teraz otwartą grę
@@ -40,12 +48,42 @@ export function makeApi(store:Store, live:Live){
     const next:Daily={day,list:[],last:d?.list.slice(0,3).map(({name,score})=>({name,score})),champ:u?{key:u.key,name:u.nick}:null};
     const log=(e:Error)=>console.error('Mistrz dnia:',e.message);
     store.setKV('daily',next).catch(log);
-    if(u){ u.gift=(u.gift||0)+CHAMP_REWARD; note(u,`👑 Wygrałeś wczorajsze wyzwanie! Korona na dziś i ${CHAMP_REWARD} łusek.`); store.saveUser(u).catch(log); }
+    if(u){ u.gift=(u.gift||0)+CHAMP_REWARD; note(u,`👑 Wygrałeś wczorajsze wyzwanie! Korona na dziś i ${CHAMP_REWARD} łusek.`); store.saveUser(u).catch(log); push(u,'Wygrałeś wczorajsze wyzwanie! Odbierz koronę.'); }
     return next;
   };
   const publicDaily=(d:Daily)=>({day:d.day,list:d.list.slice(0,20).map(({key,...x})=>x),last:d.last||[],champ:d.champ?.name||''});
   const bonus=()=>{ const e=store.kv.event; return e&&e.until>Date.now()?{mult:e.mult,until:e.until}:null; };
   const userByToken=(t:string)=>{ if(!t) return; const h=sha(t); for(const u of store.users.values()) if(u.tokens.includes(h)&&!u.banned) return u; };
+
+  /* ---------- powiadomienia ---------- */
+  const vapid=():{publicKey:string;privateKey:string}=>{ if(!store.kv.vapid) store.setKV('vapid',webpush.generateVAPIDKeys()).catch(e=>console.error('VAPID:',e.message)); return store.kv.vapid; };
+  /** Wysyła powiadomienie na urządzenia gracza; wygasłe subskrypcje usuwa. */
+  function push(u:User,body:string,url='./'){
+    for(const s of u.push||[]){ const t=TR[s.lang]||((x:string)=>x);
+      webpush.sendNotification(s.sub,JSON.stringify({title:'Carpageddon',body:t(body),url}),{vapidDetails:{subject:'https://github.com/ChefSP/Carpageddon',...vapid()},TTL:3600,timeout:8000})
+        .catch(e=>{ if(e.statusCode===404||e.statusCode===410){ u.push=u.push!.filter(x=>x!==s); store.saveUser(u).catch(()=>{}); } });
+    }
+  }
+  async function pushAction(u:User,b:any):Promise<[number,unknown]>{
+    const without=(endpoint:string)=>(u.push||[]).filter(x=>x.sub.endpoint!==endpoint);
+    if(b.do==='sub'){
+      const s=b.sub, endpoint=String(s?.endpoint||''), p256dh=String(s?.keys?.p256dh||''), auth=String(s?.keys?.auth||'');
+      let url:URL|null=null; try{ url=new URL(endpoint); }catch{}
+      if(!url||url.protocol!=='https:'||url.port||!PUSH_HOSTS.test(url.hostname)||endpoint.length>600||p256dh.length<80||p256dh.length>100||auth.length<16||auth.length>40) return [400,{error:'Ta przeglądarka podała nieobsługiwany adres powiadomień.'}];
+      // to samo urządzenie po zmianie konta
+      for(const o of store.users.values()) if(o!==u&&o.push?.some(x=>x.sub.endpoint===endpoint)){ o.push=o.push.filter(x=>x.sub.endpoint!==endpoint); await store.saveUser(o); }
+      u.push=[...without(endpoint),{sub:{endpoint,keys:{p256dh,auth}},lang:String(b.lang||'pl').slice(0,2)}].slice(-5);
+    } else if(b.do==='unsub') u.push=without(String(b.endpoint||''));
+    else if(b.do==='invite'){
+      const room=live.roomOf(u.key), f=friendsOf(u).find(x=>x.nick===String(b.nick||''));
+      if(!room||!f) return [400,{error:'Najpierw wejdź do pokoju.'}];
+      if(limited('inv:'+u.key+':'+f.key,3)) return [429,{error:'Zaproszenie już poszło. Poczekaj chwilę.'}];
+      if(!f.push?.length) return [200,{info:`${f.nick} nie ma włączonych powiadomień.`}];
+      push(f,`${u.nick} zaprasza Cię do pokoju ${room.code}!`,'./?join='+room.code);
+      return [200,{info:`Zaproszenie wysłane do ${f.nick}.`}];
+    } else return [400,{error:'Nieznana akcja'}];
+    await store.saveUser(u); return [200,{ok:true}];
+  }
 
   /* ---------- znajomi ---------- */
   const friendsOf=(u:User)=>(u.friends||[]).flatMap(k=>{ const f=store.users.get(k); return f&&f.friends?.includes(u.key)?[f]:[]; });
@@ -68,7 +106,7 @@ export function makeApi(store:Store, live:Live){
       if(u.friends?.includes(t.key)&&t.friends?.includes(u.key)) info='Już jesteście znajomymi.';
       else if((u.friends?.length||0)>=50||(t.friends?.length||0)>=50) return [400,{error:'Lista znajomych jest pełna (50).'}];
       else if(u.requests?.includes(t.key)){ await befriend(u,t); info=`${t.nick} to teraz Twój znajomy.`; }
-      else if(what==='add'){ if((t.requests?.length||0)>=50) return [400,{error:'Ten gracz ma za dużo zaproszeń.'}]; t.requests=[...without(t.requests,u.key),u.key]; await store.saveUser(t); info=`Zaproszenie wysłane do ${t.nick}.`; }
+      else if(what==='add'){ if((t.requests?.length||0)>=50) return [400,{error:'Ten gracz ma za dużo zaproszeń.'}]; t.requests=[...without(t.requests,u.key),u.key]; await store.saveUser(t); info=`Zaproszenie wysłane do ${t.nick}.`; push(t,`${u.nick} zaprasza Cię do znajomych.`); }
     } else if(what==='decline'){ u.requests=without(u.requests,t.key); await store.saveUser(u); }
     else if(what==='remove'){ u.friends=without(u.friends,t.key); t.friends=without(t.friends,u.key); await store.saveUser(u); await store.saveUser(t); }
     else return [400,{error:'Nieznana akcja'}];
@@ -85,6 +123,7 @@ export function makeApi(store:Store, live:Live){
     if(url==='/api/daily'&&req.method==='GET') return [200,publicDaily(daily())];
     if(url==='/api/me'){ const u=userOf(req); return u?[200,{nick:u.nick,save:u.save,rev:u.rev,...await takeGift(u)}]:[401,{error:'Zaloguj się ponownie.'}]; }
     if(url==='/api/friends'&&req.method==='GET'){ const u=userOf(req); return u?[200,friendList(u)]:[401,{error:'Zaloguj się ponownie.'}]; }
+    if(url==='/api/push'&&req.method==='GET') return [200,{key:vapid().publicKey}];
     if(url.startsWith('/api/owner/')){
       if(!process.env.OWNER_PASSWORD) return [404,{error:'Panel wyłączony: ustaw zmienną OWNER_PASSWORD na serwerze.'}];
       if((hits.get('owner:'+ip)?.n||0)>10) return [429,{error:'Za dużo prób. Poczekaj 10 minut.'}];
@@ -95,20 +134,20 @@ export function makeApi(store:Store, live:Live){
           ...counters, rooms:live.rooms(), links:store.kv.links||[], news:store.kv.news||'', bonus:bonus(), regOff:!!store.kv.regOff, champ:daily().champ?.name||'', daily:daily().list.slice(0,20).map(x=>({name:x.name,score:x.score})), scores:(store.kv.scores||[]).slice(0,50),
           users:list.sort((a,b)=>b.seen-a.seen).slice(0,500).map(u=>({key:u.key,nick:u.nick,created:u.created,seen:u.seen,banned:!!u.banned,scales:Math.max(0,(u.save?.scales||0)+(u.gift||0)),kills:u.save?.stats?.kills||0,games:u.save?.stats?.games||0}))}];
       }
-      if(url==='/api/owner/export') return [200,{at:new Date().toISOString(),kv:store.kv,users:[...store.users.values()].map(({salt,hash,tokens,...u})=>u)}];
+      if(url==='/api/owner/export') { const {vapid:_,...kv}=store.kv; return [200,{at:new Date().toISOString(),kv,users:[...store.users.values()].map(({salt,hash,tokens,push,...u})=>u)}]; }
       if(url.startsWith('/api/owner/player/')){ const u=store.users.get(url.slice('/api/owner/player/'.length)); if(!u) return [404,{error:'Nie ma takiego konta.'}]; const s:any=u.save||{};
         return [200,{nick:u.nick,level:(s.level||0)+1,rebirth:s.rebirth||0,scales:s.scales||0,bikes:(s.bikes||[0]).length,weapons:(s.weapons||[0,1]).length,stats:s.stats||{},ach:s.ach||[],friends:friendsOf(u).map(f=>f.nick)}]; }
       if(req.method!=='POST') return [405,{error:'POST'}];
       const b=await body(req), u=store.users.get(String(b.key||''));
       switch(b.do){
         case 'links': await store.setKV('links',cleanLinks(b.links)); break;
-        case 'news': await store.setKV('news',String(b.news||'').slice(0,200)); break;
+        case 'news': await store.setKV('news',String(b.news||'').slice(0,200)); { const n=String(store.kv.news||''); if(n) for(const x of store.users.values()) push(x,n); } break;
         case 'clearScores': await store.setKV('scores',[]); break;
         case 'clearDaily': await store.setKV('daily',{...daily(),list:[]}); break;
         case 'event': { const mult=Math.floor(Number(b.mult)||0), hours=Math.max(0,Math.min(720,Number(b.hours)||0)); await store.setKV('event',mult>1&&hours>0?{mult:Math.min(5,mult),until:Date.now()+hours*36e5}:null); break; }
         case 'registration': await store.setKV('regOff',!store.kv.regOff); break;
         case 'giftAll': { const n=Math.max(-1e6,Math.min(1e6,Math.floor(Number(b.amount)||0))); if(!n) return [400,{error:'Podaj liczbę.'}]; for(const x of store.users.values()){ x.gift=(x.gift||0)+n; await store.saveUser(x); } break; }
-        case 'message': { const text=String(b.text||'').trim().slice(0,200); if(!u||!text) return [400,{error:'Pusta wiadomość.'}]; note(u,'✉ Właściciel: '+text); await store.saveUser(u); break; }
+        case 'message': { const text=String(b.text||'').trim().slice(0,200); if(!u||!text) return [400,{error:'Pusta wiadomość.'}]; note(u,'✉ Właściciel: '+text); await store.saveUser(u); push(u,'Właściciel: '+text); break; }
         case 'logoutUser': if(u){ u.tokens=[]; await store.saveUser(u); } break;
         case 'closeRoom': live.closeRoom(String(b.code||'')); break;
         case 'delScore': await store.setKV('scores',(store.kv.scores||[]).filter((_:unknown,i:number)=>i!==b.index)); break;
@@ -151,6 +190,7 @@ export function makeApi(store:Store, live:Live){
     }
     const u=userOf(req); if(!u) return [401,{error:'Zaloguj się ponownie.'}];
     if(url==='/api/friends'){ if(limited('fr:'+u.key,120)) return [429,{error:'Za dużo prób. Poczekaj chwilę.'}]; return friendAction(u,String(b.do),String(b.nick||'').slice(0,20)); }
+    if(url==='/api/push'){ if(limited('push:'+u.key,60)) return [429,{error:'Za dużo prób. Poczekaj chwilę.'}]; return pushAction(u,b); }
     if(url==='/api/logout'){ const h=sha((req.headers.authorization||'').replace(/^Bearer /,'')); u.tokens=u.tokens.filter(t=>t!==h); await store.saveUser(u); return [200,{ok:true}]; }
     if(url==='/api/daily'){
       const d=daily(), n=(v:unknown,max:number)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));

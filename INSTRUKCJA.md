@@ -1,0 +1,61 @@
+# Instrukcja: jak samemu zmieniać grę
+
+## Jak w ogóle zmienić plik
+1. Wejdź na GitHubie w repozytorium i otwórz plik (ścieżki niżej).
+2. Kliknij **ołówek** (Edit), popraw, kliknij **Commit changes**.
+3. Render sam przebuduje grę (kilka minut). Obrazki i dźwięki dodajesz przez **Add file → Upload files** w odpowiednim folderze.
+
+Zasada bezpieczeństwa: zmieniaj tylko to, co jest **między apostrofami** `'tak'` i liczby. Nie ruszaj przecinków i nawiasów.
+Apostrof w środku tekstu pisz jako `’`. Jeśli coś się zepsuje, Render zostawi starą wersję działającą, a w GitHubie możesz cofnąć zmianę (History → Revert albo wklej stary tekst).
+
+## Obrazki
+| Co | Gdzie wrzucić | Uwagi |
+|---|---|---|
+| Logo studia na starcie | `client/grafika/logo-studia.png` | kwadrat, najlepiej 800×800, przezroczyste tło |
+| Kadry komiksu | `client/grafika/komiks-1.png` … `komiks-5.png` | proporcje 8:5, np. 1280×800; możesz podmienić tylko niektóre |
+| Ikona gry/aplikacji | `client/public/icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable.png` | te same nazwy i rozmiary |
+
+Działają też `.jpg`, `.webp` i `.svg` (oprócz ikon).
+
+## Dźwięki
+Wrzuć plik do `client/sounds/` — pełna tabela nazw jest w [client/sounds/PRZECZYTAJ.md](client/sounds/PRZECZYTAJ.md).
+Najważniejsze: `cutscenka-1..5` (finał), `komiks-1..5` (komiks), `logo` (animacja logo), `muzyka-menu`, `muzyka`, `muzyka-boss`.
+
+**Dubbing w innym języku:** ta sama nazwa w podfolderze `client/sounds/en/`, `client/sounds/de/` albo `client/sounds/uk/`.
+Na GitHubie nowy folder tworzysz tak: Add file → Create new file → wpisz `client/sounds/en/info.txt`, zapisz, potem wgraj tam pliki.
+
+## Napisy i teksty
+| Co | Plik |
+|---|---|
+| Komiks na początku | `client/ui/intro.ts` → lista `PANELS` |
+| Napisy w finale | `client/render/cutscene.ts` → `CAPTIONS` |
+| Napisy końcowe i nazwa studia | `shared/credits.ts` |
+| Nazwy broni, motocykli, karpi, bossów, lokacji, osiągnięć, czapek | `shared/data.ts` |
+| Billboardy przy drodze | `client/render/world.ts` → `BILLBOARDS` |
+| Poradnik | `client/ui/guide.ts` |
+| „Co nowego” | `shared/changelog.ts` |
+| Menu, przyciski, komunikaty | `client/main.ts` |
+
+## Tłumaczenia
+Pliki `shared/lang/en.json`, `de.json`, `uk.json` to pary `"po polsku": "w obcym języku"`.
+- Poprawiasz tłumaczenie: zmień tylko prawą stronę.
+- **Zmieniłeś polski tekst w grze?** Zmień tak samo lewą stronę w trzech plikach, inaczej ten napis zostanie po polsku.
+- `{0}`, `{1}` to miejsca na liczby i nicki — muszą zostać po obu stronach.
+- Ogłoszenia właściciela i „Co nowego” nie są tłumaczone.
+
+## Liczby (balans i wygląd) — `shared/data.ts`
+| Lista | Co w niej ustawisz |
+|---|---|
+| `WEAPONS` | ceny, obrażenia, szybkostrzelność, magazynek |
+| `BIKES` | ceny, pancerz, zwrotność |
+| `ENEMIES`, `VEHICLES`, `BOSSES` | życie, prędkość, nagrody |
+| `LEVELS` | lokacje, fale, kolory nieba i drogi |
+| `PAINTS`, `TONES` | kolory do wyboru (`0xff0000` = czerwony, jak w HTML `#ff0000`) |
+| `CURSES` | premie za klątwy (`.25` = +25%) |
+
+Kolory menu: pierwsza linia z `:root` w `client/ui/style.css`.
+Wygląd modeli 3D (karpie, motory) to `client/render/models.ts` — to już trudniejsze, tu lepiej poproś.
+
+## Czego nie ruszać
+- `shared/sim/` i `server/` — zasady gry i serwer.
+- Haseł (`OWNER_PASSWORD`, `DATABASE_URL`) **nigdy** nie wpisuj w plikach; są tylko w ustawieniach Rendera.

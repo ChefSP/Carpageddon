@@ -186,3 +186,27 @@ body.touch #social button{font-size:15px;min-width:0;padding:3px 7px}
 @media (max-height:560px){.main{gap:6px 18px}.logo{font-size:34px}.main .sub{margin:6px 0 4px}}
 @media (max-height:700px){#social,body.touch #social{flex-direction:row;right:50%;transform:translateX(50%);top:58px}#social kbd{display:none}#social button{font-size:15px;min-width:0;padding:3px 7px}}
 @media (max-height:700px){body.touch #social{top:82px}}
+
+/* ---------- intro, komiks, foto ---------- */
+#gate,#logoanim,#comic{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;background:#0b0d18;padding:12px}
+#gate h1{font:italic 900 clamp(34px,9vw,84px) Impact,sans-serif;color:var(--acc);text-shadow:4px 4px 0 var(--red)}
+#gate>button{font-size:22px;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.07)}}
+#logoanim{overflow:hidden;cursor:pointer;transition:opacity .35s}#logoanim.out{opacity:0}
+#logoanim .rays{position:absolute;width:220vmax;height:220vmax;background:repeating-conic-gradient(#ffd23f22 0 9deg,transparent 9deg 18deg);animation:spin 9s linear infinite}
+#logoanim .coin{position:relative;width:min(54vh,70vw);height:min(54vh,70vw);animation:twirl 1.9s cubic-bezier(.2,.9,.3,1.25) both,wobble 1.3s 1.9s ease-in-out infinite}
+#logoanim .coin>*{width:100%;height:100%;object-fit:contain}
+#logoanim p{position:relative;font:italic 700 24px Impact,sans-serif;letter-spacing:4px;animation:appear .5s 1.9s both}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes twirl{from{transform:perspective(900px) rotateY(-1440deg) rotate(-720deg) scale(0)}to{transform:perspective(900px) rotateY(0) rotate(0) scale(1)}}
+@keyframes wobble{50%{transform:rotate(4deg) scale(1.04)}}
+@keyframes appear{from{opacity:0;transform:translateY(20px)}}
+#comic .page{display:flex;flex-direction:column;align-items:center;background:#f7f1e3;color:#111;border:5px solid #111;box-shadow:8px 8px 0 #000;padding:8px;max-width:min(760px,96vw);width:calc((100vh - 170px)*1.6);min-width:min(420px,96vw);animation:flip .45s ease-out}
+#comic .pic{width:100%;aspect-ratio:8/5;border:3px solid #111;overflow:hidden}#comic .pic>*{width:100%;height:100%;display:block;object-fit:cover}
+#comic p{font:700 clamp(14px,2.6vh,19px)/1.35 'Comic Sans MS','Comic Neue',sans-serif;padding:8px 4px 2px}
+#comic .row{align-items:center;justify-content:center}
+@keyframes flip{from{opacity:0;transform:rotate(-3deg) translateX(60px)}}
+.modal.tall{max-height:94vh;overflow-y:auto;width:min(620px,94vw)}
+#photo{position:fixed;inset:0;z-index:30;touch-action:none;cursor:grab;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:10px}
+#photo p{font-size:13px;background:#0008;padding:4px 10px;border-radius:6px}#photo .row{justify-content:center}
+body.photo #hud,body.photo #menu,body.photo #touch{display:none!important}

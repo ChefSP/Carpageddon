@@ -9,6 +9,10 @@ import { LocalSession, NetSession, Connection, type Session } from './net/sessio
 import { runCheat, CHEAT_HELP } from './ui/cheats';
 import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart, unlocked } from './ui/save';
 import { CREDITS } from '../shared/credits';
+import { startI18n, setLang, lang, LANGS } from './ui/i18n';
+import { runIntro, showComic } from './ui/intro';
+import { openPhoto, inPhoto } from './ui/photo';
+import { enablePush, disablePush, pushOn } from './ui/push';
 import { CHANGELOG } from '../shared/changelog';
 import { dayKey, dayLevel } from '../shared/daily';
 import { guideHtml } from './ui/guide';
@@ -19,14 +23,15 @@ const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector(s)
 const esc=(s:string)=>s.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const firstRun=(()=>{ try{ return !localStorage.getItem('carpageddon.save.v1'); }catch{ return false; } })();
 const save=loadSave(); if(firstRun&&isTouch) save.settings.quality='medium';
-const audio=new AudioSys(); audio.sfxVol=save.settings.sfx; audio.musicVol=save.settings.music;
+const audio=new AudioSys(); audio.sfxVol=save.settings.sfx; audio.musicVol=save.settings.music; audio.lang=lang;
+const pickLang=(l:string)=>{ setLang(l); audio.lang=lang; };
 const conn=new Connection(); conn.token=()=>account.token;
 const account=new Account(save,()=>{ if(account.notice){ alertBox(account.notice,7000); account.notice=''; }
   if(!session&&!(screen!=='account'&&document.activeElement?.tagName==='INPUT')) render(); });
 let view:GameView;
 let session:Session|null=null;
 let screen='main';
-let paused=false, ended=false;
+let paused=false, ended=false, pauseSettings=false;
 let lobbyInfo:Extract<S2C,{t:'lobby'}>|null=null, myNetId=0;
 let rooms:RoomInfo[]=[], serverScores:Score[]|null=null, netError='';
 let mode:Mode='campaign', startLevel=0;
@@ -135,6 +140,7 @@ async function loadFriends(action?:{do:string;nick:string}){
   const r=await account.friends(action);
   if(r?.status===200){ friendsData=r.data; if(action) friendsMsg=r.data.info||''; }
   else friendsMsg=r?.data?.error||'Brak połączenia z serwerem.';
+  if(screen==='lobby'&&!session) render();
   if(screen==='friends'&&!session&&(action||document.activeElement?.id!=='fnick')) render();
 }
 setInterval(()=>{ if(screen==='friends'&&!session&&!document.hidden) loadFriends(); },8000);
@@ -146,6 +152,14 @@ function friendsHtml(){
     ${F?.requests.length?`<h4>Zaproszenia</h4><table>${F.requests.map(n=>`<tr><td>${esc(n)}</td><td><button data-fr="accept" data-nick="${esc(n)}">✓ Przyjmij</button> <button data-fr="decline" data-nick="${esc(n)}">✕</button></td></tr>`).join('')}</table>`:''}
     <h4>Twoi znajomi</h4>${!F?'<p>Łączenie…</p>':!F.friends.length?'<p style="opacity:.7">Jeszcze nikogo. Wpisz nick kolegi (musi mieć konto).</p>':`<table><tr><th>Gracz</th><th>Teraz</th><th>Dzisiejsze wyzwanie</th><th></th></tr>${F.friends.map(f=>`<tr><td><i class="on-dot ${f.online?'on':''}"></i>${f.nick===account.champ?'👑 ':''}${esc(f.nick)}</td>
       <td>${f.room?`${f.room.playing?'gra':'w poczekalni'} ${f.room.full?'(pełny)':`<button data-act="friendjoin" data-code="${esc(f.room.code)}">Dołącz</button>`}`:f.online?'w menu':'offline'}</td><td class="money">${f.today||'—'}</td><td><button data-fr="remove" data-nick="${esc(f.nick)}">Usuń</button></td></tr>`).join('')}</table>`}</div></div>`;
+}
+function inviteHtml(){
+  const list=friendsData?.friends.filter(f=>f.room?.code!==lobbyInfo?.code)||[];
+  return list.length?`<h4>Zaproś znajomych</h4><div class="row">${list.map(f=>`<button data-invite="${esc(f.nick)}">🔔 ${esc(f.nick)}</button>`).join('')}</div>`:'';
+}
+async function invite(nick:string){
+  try{ const r=await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+account.token},body:JSON.stringify({do:'invite',nick})}), j=await r.json(); alertBox(j.info||j.error); }
+  catch{ alertBox('Brak połączenia z serwerem.'); }
 }
 /* ---------- napisy końcowe ---------- */
 const credits=$('#credits');
@@ -183,12 +197,20 @@ function modeCards(cur:Mode,curLevel:number,host:boolean){
 }
 const controls=isTouch?`<div>Lewy kciuk: jazda · SKOK i SZARŻA z prawej · strzela samo, a palcem w cel celujesz sam</div>`:`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>W</kbd> przy limicie: pełny gaz · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza · <kbd>&#96;</kbd> kody</div>`;
 
+/** Te same opcje w menu i w pauzie. */
+function settingsHtml(){ return `    <h4>Muzyka</h4><input type="range" id="music" min="0" max="1" step=".05" value="${save.settings.music}">
+    <h4>Efekty dźwiękowe</h4><input type="range" id="sfx" min="0" max="1" step=".05" value="${save.settings.sfx}">
+    <h4>Jakość grafiki</h4><div class="row">${(['low','medium','high'] as const).map((q,i)=>`<button class="${save.settings.quality===q?'sel':''}" data-q="${q}">${['Niska','Średnia','Wysoka'][i]}</button>`).join('')}</div>
+    <h4>Rozgrywka</h4><div class="row"><button data-act="shake">Wstrząsy kamery: ${save.settings.shake?'TAK':'NIE'}</button><button data-act="road">Ruch asfaltu: ${{front:'PRZY PRZODZIE',always:'ZAWSZE',never:'NIGDY'}[save.settings.roadMode]}</button><button data-act="numbers">Liczby obrażeń: ${save.settings.numbers?'TAK':'NIE'}</button></div>
+    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p>
+    <h4>Język</h4><div class="row" data-raw>${LANGS.map(([id,name])=>`<button class="${id===lang?'sel':''}" data-lang="${id}">${name}</button>`).join('')}</div>
+    <h4>Powiadomienia</h4><div class="row">${account.token?`<button data-act="push">🔔 Powiadomienia: ${pushOn()?'TAK':'NIE'}</button>`:'<span>Dostępne po zalogowaniu.</span>'}</div><p style="font-size:13px;opacity:.7">Zaproszenia od znajomych, ogłoszenia i korona za wyzwanie dnia.</p>`; }
 function render(){
   if(session){ return renderOverlay(); }
   const S=save;
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
     <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="friends">🤝 ZNAJOMI${account.requests?`<span class="badge">${account.requests}</span>`:''}</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
-    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="credits">🎬 Twórcy</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="comic">📖 Komiks</button><button class="ver" data-act="credits">🎬 Twórcy</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
     <div class="announce">${account.news?`<div>📣 ${esc(account.news)}</div>`:''}${account.bonus&&account.bonus.until>Date.now()?`<div>⚡ Wydarzenie: łuski ×${+account.bonus.mult} do ${new Date(account.bonus.until).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'})}</div>`:''}</div>
     <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
   else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}${curseHtml(save.curses,true)}
@@ -220,11 +242,7 @@ function render(){
       <h4>Statystyki</h4><p>Gry: ${S.stats.games} · Karpie: ${S.stats.kills} · Pojazdy: ${S.stats.vehicles} · Bossowie: ${S.stats.bosses} · Najlepsze combo: ×${S.stats.bestCombo}</p></div></div>`; }
   else if(screen==='settings') menu.innerHTML=`<div class="screen">${header('USTAWIENIA')}<div class="body">
     <h4>Nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
-    <h4>Muzyka</h4><input type="range" id="music" min="0" max="1" step=".05" value="${S.settings.music}">
-    <h4>Efekty dźwiękowe</h4><input type="range" id="sfx" min="0" max="1" step=".05" value="${S.settings.sfx}">
-    <h4>Jakość grafiki</h4><div class="row">${(['low','medium','high'] as const).map((q,i)=>`<button class="${S.settings.quality===q?'sel':''}" data-q="${q}">${['Niska','Średnia','Wysoka'][i]}</button>`).join('')}</div>
-    <h4>Rozgrywka</h4><div class="row"><button data-act="shake">Wstrząsy kamery: ${S.settings.shake?'TAK':'NIE'}</button><button data-act="road">Ruch asfaltu: ${{front:'PRZY PRZODZIE',always:'ZAWSZE',never:'NIGDY'}[S.settings.roadMode]}</button><button data-act="numbers">Liczby obrażeń: ${S.settings.numbers?'TAK':'NIE'}</button></div>
-    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p>
+    ${settingsHtml()}
     <h4>Nowy start</h4><button data-act="restart">🗑 Zresetuj cały postęp</button><p style="font-size:13px;opacity:.7">Kasuje łuski, zakupy, rekordy i osiągnięcia${account.nick?' — także na koncie':''}. Nie da się cofnąć.</p></div></div>`;
   else if(screen==='multiplayer') menu.innerHTML=`<div class="screen">${header('MULTIPLAYER')}<div class="body"><p class="err">${esc(netError)}</p>
     <h4>Twój nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
@@ -237,7 +255,7 @@ function render(){
     menu.innerHTML=`<div class="screen">${header(L.isPublic?'POKÓJ PUBLICZNY':'POKÓJ PRYWATNY','leave','<span></span>')}<div class="body"><p class="err">${esc(netError)}</p>
       <div>Kod pokoju — podaj go znajomym:</div><div class="row"><span class="bigcode">${L.code}</span><button data-act="copy">Kopiuj</button></div>
       <h4>Ekipa (${L.players.length}/4)</h4><table>${L.players.map(p=>`<tr><td><span style="color:#${p.color.toString(16).padStart(6,'0')}">●</span> ${esc(p.name)}${p.id===myNetId?' (ty)':''}</td><td>${p.host?'👑 gospodarz':p.ready?'✅ gotowy':'⏳ czeka'}</td></tr>`).join('')}</table>
-      <h4>Tryb ${host?'':'(wybiera gospodarz)'}</h4>${modeCards(L.mode,L.level,host)}${curseHtml(L.curses,host)}
+      <h4>Tryb ${host?'':'(wybiera gospodarz)'}</h4>${modeCards(L.mode,L.level,host)}${curseHtml(L.curses,host)}${inviteHtml()}
       <div class="row" style="margin-top:18px">${host?`<button class="primary" data-act="start" ${L.players.some(p=>!p.host&&!p.ready)?'disabled':''}>▶ START</button>`:`<button class="primary" data-act="ready">${me?.ready?'Anuluj gotowość':'✓ Jestem gotowy'}</button>`}</div></div></div>`;
   }
 }
@@ -250,7 +268,7 @@ menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
 });
 menu.addEventListener('click',async e=>{
   audio.unlock();
-  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-curse],[data-fr],[data-suit],[data-helm],[data-tone],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
+  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-lang],[data-invite],[data-curse],[data-fr],[data-suit],[data-helm],[data-tone],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
   if(!t||(t as HTMLButtonElement).disabled) return;
   const d=t.dataset; audio.play('ui');
   if(d.go){ if(d.go==='leave'){ forgetRoom(); conn.send({t:'leave'}); lobbyInfo=null; return show('multiplayer'); } return show(d.go); }
@@ -261,6 +279,8 @@ menu.addEventListener('click',async e=>{
   if(d.suit||d.helm){ if(SKINS.some(k=>k.color===save.color)) save.color=COLORS[0]; if(d.suit) save.suit=+d.suit; if(d.helm) save.helm=+d.helm; } // wybór części zdejmuje zestaw
   if(d.tone) save.tone=+d.tone;
   if(d.curse){ if(screen==='lobby') return conn.send({t:'settings',mode:lobbyInfo!.mode,level:lobbyInfo!.level,curses:toggle(lobbyInfo!.curses,d.curse)}); save.curses=toggle(save.curses,d.curse); }
+  if(d.lang) pickLang(d.lang);
+  if(d.invite) return void invite(d.invite);
   if(d.fr){ if(d.fr==='remove'&&!confirm(`Usunąć ${d.nick} ze znajomych?`)) return; return void loadFriends({do:d.fr,nick:d.nick!}); }
   if(d.hat) save.hat=d.hat;
   if(d.weapon){ const i=+d.weapon; if(!save.weapons.includes(i)&&save.scales>=WEAPONS[i].cost){ save.scales-=WEAPONS[i].cost; save.weapons.push(i); audio.play('buy'); } }
@@ -279,7 +299,7 @@ menu.addEventListener('click',async e=>{
     case 'login': case 'register': return void account.enter(d.act,$<HTMLInputElement>('#acnick').value,$<HTMLInputElement>('#acpass').value);
     case 'rebirth': if(!confirm('Odrodzić się? Łuski, motocykle, broń i ulepszenia przepadną.')) return; if(rebirth(save)){ startLevel=0; audio.play('buy'); } break;
     case 'restart': if(!confirm('Zresetować CAŁY postęp?')||!confirm('Na pewno? Tego nie da się cofnąć.')) return; restart(save); startLevel=0; break;
-    case 'logout': return void account.logout();
+    case 'logout': await disablePush(account.token); return void account.logout();
     case 'shake': save.settings.shake=!save.settings.shake; break;
     case 'road': save.settings.roadMode=save.settings.roadMode==='front'?'always':save.settings.roadMode==='always'?'never':'front'; view.env.roadMode=save.settings.roadMode; break;
     case 'numbers': save.settings.numbers=!save.settings.numbers; break;
@@ -291,6 +311,11 @@ menu.addEventListener('click',async e=>{
     case 'start': conn.send({t:'start'}); return;
     case 'copy': navigator.clipboard?.writeText(lobbyInfo!.code).catch(()=>{}); return;
     case 'resume': return togglePause();
+    case 'psettings': pauseSettings=true; break;
+    case 'pback': pauseSettings=false; break;
+    case 'photo': menu.innerHTML=''; openPhoto(view,$<HTMLCanvasElement>('#game'),()=>render()); return;
+    case 'comic': return showComic(audio,()=>{});
+    case 'push': { if(pushOn()) await disablePush(account.token); else alertBox(await enablePush(account.token!,lang),4000); break; }
     case 'quit': return quit();
     case 'again': { const s=session!; if(s.online){ conn.send({t:'start'}); return; } const day=(s as LocalSession).day; endSession(); return day?startDaily():startSolo(); }
   }
@@ -308,7 +333,7 @@ conn.on=(m:S2C)=>{
   if(m.t==='rooms'){ const same=JSON.stringify(rooms)===JSON.stringify(m.rooms); rooms=m.rooms; if(!same&&screen==='multiplayer'&&!session&&document.activeElement?.tagName!=='INPUT') render(); }
   else if(m.t==='scores'){ serverScores=m.scores; if(screen==='leaderboard'&&!session) render(); }
   else if(m.t==='joined'){ myNetId=m.you; netError=''; }
-  else if(m.t==='lobby'){ lobbyInfo=m; mode=m.mode; startLevel=m.level; if(!session){ screen='lobby'; render(); } else if(ended) render(); }
+  else if(m.t==='lobby'){ if(screen!=='lobby'&&account.token) loadFriends(); lobbyInfo=m; mode=m.mode; startLevel=m.level; if(!session){ screen='lobby'; render(); } else if(ended) render(); }
   else if(m.t==='closed'){ forgetRoom(); lobbyInfo=null; if(session?.online){ if(!ended) finishRun(); endSession(); } screen='multiplayer'; render(); }
   else if(m.t==='start'){ if(session) endSession(); begin(new NetSession(conn,myNetId)); }
   else if(m.t==='session') onSession(m);
@@ -395,7 +420,7 @@ function endSession(){
   stopCine(); session?.destroy(); session=null; cheating=false; document.querySelector('#cheats')?.remove(); view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
 }
 function quit(){ const online=session?.online; if(online) forgetRoom(); if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
-function togglePause(){ paused=!paused; render(); }
+function togglePause(){ paused=!paused; pauseSettings=false; render(); }
 
 /** Premia do łusek: odrodzenie, klątwy i wydarzenie ustawione przez właściciela. */
 const eventBonus=()=>account.bonus&&account.bonus.until>Date.now()?account.bonus.mult-1:0;
@@ -425,9 +450,10 @@ function renderOverlay(){
       <p class="money">${gotAch.map(a=>'🏅 '+esc(a)).join('<br>')}</p>
       ${session!.online?(lobbyInfo?.players.find(q=>q.id===myNetId)?.host?'<button class="primary" data-act="again">↻ Jeszcze raz (cała ekipa)</button>':'<p>Czekaj, aż gospodarz zacznie od nowa…</p>'):'<button class="primary" data-act="again">↻ Jeszcze raz</button>'}
       <button data-act="quit">Do menu</button></div>`;
-  } else if(paused) menu.innerHTML=`<div class="modal"><h2>PAUZA</h2>${session!.online?'<p>W multiplayerze gra toczy się dalej!</p>':''}<p style="line-height:2">${controls}</p>
+  } else if(paused&&pauseSettings) menu.innerHTML=`<div class="modal tall"><h2>USTAWIENIA</h2>${settingsHtml()}<div class="row" style="justify-content:center;margin-top:16px"><button class="primary" data-act="pback">← Wróć</button></div></div>`;
+  else if(paused) menu.innerHTML=`<div class="modal"><h2>PAUZA</h2>${session!.online?'<p>W multiplayerze gra toczy się dalej!</p>':''}<p style="line-height:2">${controls}</p>
     ${p?.perks.length?`<p>Bonusy: ${p.perks.map(id=>PERKS.find(x=>x.id===id)!.name).join(', ')}</p>`:''}
-    <button class="primary" data-act="resume">Wracam na drogę</button><button data-act="quit">Wyjdź do menu (łupy zostają)</button></div>`;
+    <button class="primary" data-act="resume">Wracam na drogę</button><button data-act="psettings">⚙ Ustawienia</button>${session!.online?'':'<button data-act="photo">📷 Tryb foto</button>'}<button data-act="quit">Wyjdź do menu (łupy zostają)</button></div>`;
   else menu.innerHTML='';
 }
 let gotAch:string[]=[];
@@ -556,13 +582,29 @@ function hud(s:State,dt:number){
 }
 $('#perks').addEventListener('click',e=>{ const c=(e.target as HTMLElement).closest('[data-perk]') as HTMLElement|null; if(c){ audio.play('buy'); session?.perk(c.dataset.perk!); } });
 
+/* ---------- start gry i wejście z powiadomienia ---------- */
+let pendingJoin=(new URLSearchParams(location.search).get('join')||'').toUpperCase().slice(0,4);
+if(pendingJoin) history.replaceState(null,'',location.pathname);
+function joinRoom(code:string){
+  if(session){ alertBox('Wyjdź z gry, żeby dołączyć do innego pokoju.'); return; }
+  conn.open().then(()=>{ conn.hello(); conn.send({t:'join',code,loadout:myLoadout()}); }).catch(e=>{ netError=e.message; screen='multiplayer'; render(); });
+}
+function intro(){
+  const flag=(k:string)=>{ try{ return localStorage.getItem(k); }catch{ return null; } };
+  const after=()=>{ try{ localStorage.setItem('carp.comic','1'); }catch{} if(pendingJoin) joinRoom(pendingJoin); pendingJoin=''; };
+  if(flag('carp.nointro')) return after();
+  runIntro(audio,{comic:!flag('carp.comic'),langs:LANGS,lang,setLang:pickLang},after);
+}
+navigator.serviceWorker?.addEventListener('message',e=>{ if(typeof e.data?.join==='string') joinRoom(e.data.join.slice(0,4)); });
+
 /* ================= PĘTLA ================= */
 let lastT=performance.now();
 function frame(now:number){
   const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
   try{
     if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,myLook(),screen==='garage'); pressed.clear(); }
-    else if(cine){ view.renderCine(cine,dt); if(cine.index!==cineStep){ cineStep=cine.index; cine.hold(audio.voice(cineStep)); } if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) finishCine(); pressed.clear(); }
+    else if(cine){ view.renderCine(cine,dt); if(cine.index!==cineStep){ cineStep=cine.index; cine.hold(audio.voice('cutscenka-'+cineStep)); } if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) finishCine(); pressed.clear(); }
+    else if(inPhoto()&&lastState){ view.render(lastState,session.you,0,false); pressed.clear(); }
     else if((paused||cheating)&&!session.online&&!ended){ pressed.clear(); }
     else {
       const input=paused||ended?emptyInput():readInput(lastState);
@@ -583,7 +625,8 @@ function frame(now:number){
 try{
   view=new GameView($<HTMLCanvasElement>('#game'));
   view.setQuality(save.settings.quality); view.env.roadMode=save.settings.roadMode;
-  render(); $('#loading').remove(); requestAnimationFrame(frame); account.start();
+  startI18n(); render(); $('#loading').remove(); requestAnimationFrame(frame); account.start();
+  intro();
   initTouch($('#game'),()=>audio.unlock(),()=>{ if(session&&!ended) togglePause(); });
   (window as any).__carp={ get state(){ return lastState; }, get session(){ return session; }, view, conn };
 }catch(e){ console.error(e); $('#loading').innerHTML='<p>Nie udało się uruchomić grafiki 3D. Włącz WebGL / akcelerację sprzętową i odśwież stronę.</p>'; }

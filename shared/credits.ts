@@ -9,3 +9,6 @@ export const CREDITS:[string,string[]][]=[
   ['Oświadczenie',['Żaden prawdziwy karp nie ucierpiał.','Te z wanny się nie liczą.']],
   ['Dziękujemy za grę',['Wesołych Świąt!']],
 ];
+
+/** Nazwa na tymczasowym logo studia (własne logo: client/grafika/logo-studia.png). */
+export const STUDIO='ChefSP';

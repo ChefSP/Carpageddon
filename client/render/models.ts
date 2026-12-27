@@ -135,11 +135,7 @@ export function makeBike(kind:number,look:Look):Bike{
     lean.add(mesh(cached('skin:'+skin.id+fat+long+sport,()=>[
       ...[1,-1].flatMap(x=>[box(g,[x*.19*fat,.55,0],[.08,.13,1.2*long]),box(g,[x*.18*fat,.72,-.72*long],[.07,.1,.38]),ball(g,[x*.23*fat,.86,.22],[.09,.09,.34]),
         box(g,[x*.26,1.25,-.24],[.05,.6,.07],[sport?.55:.18,0,0]),box(g,[x*.19,.93,-.12],[.06,.06,.6],[.25,0,0])]),
-      torus(g,[0,1.9,sport?-.02:-.17],[.27,.27,.35],[Math.PI/2,0,0]),
-    ]),glowMat,false));
-    // poświata na asfalcie
-    const under=new THREE.Mesh(new THREE.CircleGeometry(1.25,24),new THREE.MeshBasicMaterial({color:g,transparent:true,opacity:.38,blending:THREE.AdditiveBlending,depthWrite:false}));
-    under.rotation.x=-Math.PI/2; under.scale.y=1.5; under.position.y=.04; root.add(under); }
+    ]),glowMat,false)); }
   if(look.champ) root.add(championCrown());
   lean.add(mesh(cached('headlight',()=>[ball(0xfff3c0,[0,.98,.72],[.13,.13,.09])]),glowMat,false));
   lean.add(mesh(cached('tail-light',()=>[box(0xff2020,[0,.74,-.92],[.18,.07,.05])]),glowMat,false));

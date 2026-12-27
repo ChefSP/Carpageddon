@@ -40,6 +40,12 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 - **Poradnik:** przycisk w menu głównym (`client/ui/guide.ts`).
 - **Powrót do pokoju:** po zerwaniu sieci serwer trzyma Twoje miejsce przez 3 minuty.
 
+## Nowości 1.7
+- **Intro:** „dotknij, aby zacząć”, animacja logo, komiks za pierwszym razem (potem przycisk „Komiks”).
+- **Języki:** `shared/lang/*.json`. **Powiadomienia:** włączane w ustawieniach; klucze tworzą się same i leżą w bazie.
+- **Tryb foto** i ustawienia są w pauzie.
+- Jak zmieniać grafiki, dźwięki i napisy: **[INSTRUKCJA.md](INSTRUKCJA.md)**.
+
 ## Nowości 1.6
 - **Znajomi:** zakładka w menu, tylko dla kont.
 - **Klątwy:** przed startem (w co-opie wybiera gospodarz), więcej łusek; w wyzwaniu dnia wyłączone. Wartości: `shared/data.ts` → `CURSES`.

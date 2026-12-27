@@ -17,6 +17,15 @@ Na GitHubie: wejdź w `client/sounds` → **Add file → Upload files** → **Co
 Dłuższe nagranie nie zostanie ucięte: scena poczeka, aż skończysz mówić.
 Napisy zmienisz w `client/render/cutscene.ts` (lista `CAPTIONS`).
 
+## Komiks i logo
+| Plik | Kiedy gra |
+|---|---|
+| `komiks-1` … `komiks-5` | lektor do kolejnych kadrów komiksu |
+| `logo` | dżingiel przy animacji logo |
+
+## Inne języki
+Dubbing wrzuć pod tą samą nazwą do podfolderu `en/`, `de/` albo `uk/`. Gdy pliku brak, gra nagranie polskie.
+
 ## Muzyka (w pętli, głośność z suwaka „Muzyka”)
 `muzyka-menu` · `muzyka` (jazda) · `muzyka-boss`
 

@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 // Audio jest syntezowane w WebAudio; plik o pasującej nazwie w client/sounds/ zastępuje dany dźwięk (patrz PRZECZYTAJ.md).
-const FILES=Object.fromEntries(Object.entries(import.meta.glob('../sounds/*.{mp3,ogg,wav,m4a}',{eager:true,query:'?url',import:'default'}) as Record<string,string>)
-  .map(([path,url])=>[path.split('/').pop()!.replace(/\.[^.]+$/,'').toLowerCase(),url]));
+// Dubbing w innym języku: client/sounds/en/cutscenka-1.mp3 itd. (brak pliku = nagranie polskie).
+const FILES=Object.fromEntries(Object.entries(import.meta.glob(['../sounds/*.{mp3,ogg,wav,m4a}','../sounds/*/*.{mp3,ogg,wav,m4a}'],{eager:true,query:'?url',import:'default'}) as Record<string,string>)
+  .map(([path,url])=>[path.split('/sounds/')[1].replace(/\.[^.]+$/,'').toLowerCase(),url]));
 export class AudioSys {
   private ctx?:AudioContext; private sfxG!:GainNode; private musG!:GainNode; private noise!:AudioBuffer; private timer=0; private step=0; private next=0; private last:Record<string,number>={};
   sfxVol=.7; musicVol=.45; key=45; bpm=128; intensity=0; // 0 menu, 1 jazda, 2 boss
@@ -9,7 +10,8 @@ export class AudioSys {
   private async load(c:AudioContext){ for(const [name,url] of Object.entries(FILES)) try{ this.buf[name]=await c.decodeAudioData(await (await fetch(url)).arrayBuffer()); }catch{ console.warn('Nie mogę odtworzyć pliku dźwięku:',name); } }
   private source(b:AudioBuffer,out:GainNode){ const s=this.ctx!.createBufferSource(); s.buffer=b; s.connect(out); return s; }
   /** Nagranie do podpisu w finale; zwraca długość w sekundach (0 = brak). */
-  voice(n:number){ this.stopVoice(); const b=this.buf['cutscenka-'+n]; if(!b||!this.ctx||this.sfxVol<=0) return 0; this.talk=this.source(b,this.sfxG); this.talk.start(); return b.duration; }
+  lang='pl';
+  voice(name:string){ this.stopVoice(); const b=this.buf[this.lang+'/'+name]||this.buf[name]; if(!b||!this.ctx||this.sfxVol<=0) return 0; this.talk=this.source(b,this.sfxG); this.talk.start(); return b.duration; }
   stopVoice(){ this.talk?.stop(); this.talk=undefined; }
   private music(){
     const name=this.cine?'cutscenka-muzyka':['muzyka-menu','muzyka','muzyka-boss'][this.intensity];
@@ -86,6 +88,7 @@ export class AudioSys {
       case 'bossdead': [392,494,587,784,988].forEach((f,i)=>this.tone('square',f,f,.3,.25,this.sfxG,t+.5+i*.13)); this.hiss(2,1,1200); break;
       case 'down': this.tone('sawtooth',300,60,.8,.4); break;
       case 'revive': [330,440,660].forEach((f,i)=>this.tone('triangle',f,f*1.02,.2,.3,this.sfxG,t+i*.09)); break;
+      case 'logo': [392,523,659,784,1047].forEach((f,i)=>this.tone('triangle',f,f,.35,.3,this.sfxG,t+.25+i*.14)); this.hiss(1,.25,3000,'bandpass'); break;
       case 'ui': this.tone('square',660,880,.05,.1); break;
       case 'buy': [660,990,1320].forEach((f,i)=>this.tone('triangle',f,f,.1,.22,this.sfxG,t+i*.07)); break;
     }
