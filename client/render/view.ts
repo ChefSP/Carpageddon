@@ -7,7 +7,7 @@ import { ENEMIES, BOSSES, VEHICLES, LEVELS, Z_MAX } from '../../shared/data';
 import type { State, Ev } from '../../shared/types';
 import { Environment } from './world';
 import { Effects } from './fx';
-import { makeCarp, makeBoss, makeBike, makeVehicle, makeObstacle, makePickup, makeBar, makeHammers, flashMaterial, type Fish, type Bike, type Truck, type HealthBar, PICKUP_INFO } from './models';
+import { makeCarp, makeBoss, makeBike, lookKey, type Look, makeVehicle, makeObstacle, makePickup, makeBar, makeHammers, flashMaterial, type Fish, type Bike, type Truck, type HealthBar, PICKUP_INFO } from './models';
 
 export interface Label { x:number; y:number; text:string; cls:string; }
 const V=new THREE.Vector3();
@@ -81,10 +81,10 @@ export class GameView {
     this.bullets.count=0; this.laser.geometry.setDrawRange(0,0); this.marker.visible=false;
   }
 
-  showMenu(dt:number,bike:number,color:number,garage:boolean,hat='auto'){
+  showMenu(dt:number,bike:number,look:Look,garage:boolean){
     this.time+=dt; this.env.setLevel(0);
-    const key=bike+':'+color+':'+hat;
-    if(key!==this.menuKey||!this.menuBike){ if(this.menuBike) this.scene.remove(this.menuBike.root); this.menuBike=makeBike(bike,color,hat); this.menuKey=key; this.scene.add(this.menuBike.root); }
+    const key=bike+':'+lookKey(look);
+    if(key!==this.menuKey||!this.menuBike){ if(this.menuBike) this.scene.remove(this.menuBike.root); this.menuBike=makeBike(bike,look); this.menuKey=key; this.scene.add(this.menuBike.root); }
     const b=this.menuBike.root; b.visible=true; b.position.set(0,0,0); b.rotation.y=garage?this.time*.6:Math.sin(this.time*.3)*.25;
     for(const w of this.menuBike.wheels) w.rotation.x+=dt*(garage?0:14);
     this.env.update(dt,garage?0:14,0); this.fx.update(dt,garage?0:14);
@@ -94,7 +94,8 @@ export class GameView {
     this.camera.position.copy(this.camPos); this.look.lerp(V.set(side*1.7,garage?.9:1.1,0),1-Math.exp(-dt*3)); this.camera.lookAt(this.look);
     this.draw();
   }
-  hideMenu(){ if(this.menuBike) this.menuBike.root.visible=false; this.camPos.set(0,9,-14); this.look.set(0,1,8); }
+  hideMenu(){ const fog=this.scene.fog as THREE.Fog; if(fog){ fog.near=55; fog.far=165; }
+    if(this.menuBike) this.menuBike.root.visible=false; this.camPos.set(0,9,-14); this.look.set(0,1,8); }
 
   renderCine(c:{camera:THREE.PerspectiveCamera;scene:THREE.Scene;update(dt:number):void},dt:number){
     c.camera.aspect=innerWidth/innerHeight; c.camera.updateProjectionMatrix(); c.update(dt); this.renderer.render(c.scene,c.camera);
@@ -138,10 +139,11 @@ export class GameView {
     // ostatnie 6 m przed przednim limitem: asfalt rozpędza się razem z poboczami
     const push=me?.alive?THREE.MathUtils.smoothstep(me.z,Z_MAX-6,Z_MAX-.5):0;
     this.env.update(dt,s.speed,0,push);
+    const fog=this.scene.fog as THREE.Fog, misty=s.curses?.includes('mgla'); fog.near=misty?17:55; fog.far=misty?42:165;
     const camQ=this.camera.quaternion;
 
     this.sync(this.players,s.players,p=>{
-      const b=makeBike(p.bike,p.color,p.hat);
+      const b=makeBike(p.bike,p);
       const revive=new THREE.Mesh(new THREE.TorusGeometry(1.6,.12,8,32),new THREE.MeshBasicMaterial({color:0x50ff80,toneMapped:false})); revive.rotation.x=Math.PI/2; revive.position.y=.15; b.root.add(revive);
       const shield=new THREE.Mesh(new THREE.IcosahedronGeometry(1.7,1),new THREE.MeshBasicMaterial({color:0x60ffe0,wireframe:true,transparent:true,opacity:.45})); shield.position.y=1; b.root.add(shield);
       const hammers=makeHammers(); b.root.add(hammers);

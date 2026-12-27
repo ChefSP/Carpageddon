@@ -88,8 +88,17 @@ export function makeBoss(type:BossType):Fish{
 export interface Bike { root:THREE.Group; lean:THREE.Group; wheels:THREE.Mesh[]; gun:THREE.Group; muzzle:THREE.Object3D; }
 const wheelGeo=()=>cached('wheel',()=>[torus(0x17171a,[0,0,0],[.36,.36,.55],[0,Math.PI/2,0]),cyl(0xb8bcc4,[0,0,0],.14,.2,[0,0,Math.PI/2]),box(0x9aa0a8,[0,0,0],[.05,.62,.07]),box(0x9aa0a8,[0,0,0],[.05,.07,.62])]);
 export const isXmas=()=>{ const d=new Date(); return d.getMonth()===11&&d.getDate()>=6; };
-export function makeBike(kind:number,color:number,hat='auto'):Bike{
+/** Korona mistrza wczorajszego wyzwania — unosi się nad głową. */
+function championCrown(){ const m=mesh(cached('champ',()=>[cyl(0xffd21a,[0,0,0],.24,.14),...[0,1,2,3,4].map(i=>cone(0xffd21a,[Math.cos(i*1.256)*.2,.17,Math.sin(i*1.256)*.2],.07,.24)),ball(0x30c0ff,[0,0,.25],.07),ball(0x30c0ff,[0,0,-.25],.07)]),glowMat,false); m.position.set(0,2.95,-.15); return m; }
+export interface Look { color:number; hat?:string; suit?:number; helm?:number; tone?:number; champ?:boolean; }
+export const lookKey=(l:Look)=>[l.color,l.hat,l.suit,l.helm,l.tone,!!l.champ].join(':');
+export function makeBike(kind:number,look:Look):Bike{
+  const color=look.color, hat=look.hat||'auto', tone=look.tone??0xe8b894;
   const skin=SKINS.find(k=>k.color===color);
+  // zestaw (skórka) ubiera wszystko naraz; inaczej każdy kolor osobno (-1 = jak motor)
+  const suit=skin||(look.suit??-1)<0?shade(color,.55):look.suit!, helm=skin||(look.helm??-1)<0?color:look.helm!;
+  const hsl={h:0,s:0,l:0}; new THREE.Color(helm).getHSL(hsl);
+  const visor=hsl.l<.2?new THREE.Color(helm).lerp(new THREE.Color(0xffffff),.35).getHex():shade(helm,.4);
   const root=new THREE.Group(), lean=new THREE.Group(); root.add(lean);
   const fat=kind===2?1.45:1, long=kind===2?1.2:1, sport=kind===3;
   const dark=0x26282e, chrome=0xc9ced6;
@@ -104,9 +113,9 @@ export function makeBike(kind:number,color:number,hat='auto'):Bike{
     box(0x3b4a6b,[.19,.82,-.12],[.18,.18,.6],[.25,0,0]), box(0x3b4a6b,[-.19,.82,-.12],[.18,.18,.6],[.25,0,0]),
     box(0x3b4a6b,[.24,.58,.22],[.16,.5,.17],[-.3,0,0]), box(0x3b4a6b,[-.24,.58,.22],[.16,.5,.17],[-.3,0,0]),
     box(0x17171a,[.26,.33,.34],[.19,.14,.32]), box(0x17171a,[-.26,.33,.34],[.19,.14,.32]),
-    box(shade(color,.55),[0,1.24,-.24],[.5,.66,.3],[sport?.55:.18,0,0]),
-    box(shade(color,.55),[.3,1.3,.06],[.14,.14,.62],[.35,-.12,0]),
-    ball(0xe8b894,[0,1.74,sport?0:-.14],.21), ball(color,[0,1.82,sport?-.02:-.17],[.26,.22,.27]), box(0x111820,[0,1.76,sport?.2:.06],[.34,.11,.08]),
+    box(suit,[0,1.24,-.24],[.5,.66,.3],[sport?.55:.18,0,0]),
+    box(suit,[.3,1.3,.06],[.14,.14,.62],[.35,-.12,0]),
+    ball(tone,[0,1.74,sport?0:-.14],.21), ball(helm,[0,1.82,sport?-.02:-.17],[.26,.22,.27]), box(visor,[0,1.76,sport?.2:.06],[.34,.11,.08]),
     box(0x6b4a2a,[0,1.51,.01],[.3,.04,.02]),
   ];
   if(sport) P.push(ball(color,[0,.82,.55],[.3,.33,.45]),box(0x9fd8ff,[0,1.16,.66],[.36,.26,.04],[-.6,0,0]),box(color,[0,.78,-.85],[.2,.1,.4],[.5,0,0]));
@@ -120,9 +129,18 @@ export function makeBike(kind:number,color:number,hat='auto'):Bike{
   if(hat==='silacz') P.push(torus(0xd8261c,[0,hy+.04,hz],[.28,.28,.55],[Math.PI/2,0,0]),box(0xd8261c,[0,hy,hz-.34],[.1,.08,.22],[-.4,0,0]));
   if(hat==='korona') P.push(cyl(0xffcc20,[0,hy+.2,hz],.2,.15),...[0,1,2,3,4].map(i=>cone(0xffcc20,[Math.cos(i*1.256)*.17,hy+.36,hz+Math.sin(i*1.256)*.17],.06,.2)),ball(0xff3060,[0,hy+.2,hz+.2],.05));
   if(hat==='rogi') P.push(cone(0xb01818,[.2,hy+.28,hz],.09,.36,[0,0,-.45]),cone(0xb01818,[-.2,hy+.28,hz],.09,.36,[0,0,.45]));
-  lean.add(mesh(cached(`bike${kind}:${color}:${hat}`,()=>P),skin?.metal?metalMat:mat));
+  lean.add(mesh(cached(`bike${kind}:${lookKey(look)}`,()=>P),skin?.metal?metalMat:mat));
   if(hat==='aureola') lean.add(mesh(cached('halo',()=>[torus(0xffe870,[0,2.3,-.15],[.27,.27,.3],[Math.PI/2,0,0])]),glowMat,false));
-  if(skin?.glow){ const g=skin.glow; lean.add(mesh(cached('skin:'+skin.id+fat+long,()=>[1,-1].flatMap(x=>[box(g,[x*.17*fat,.55,0],[.04,.07,1.15*long]),box(g,[x*.16*fat,.72,-.72*long],[.04,.05,.34]),ball(g,[x*.2*fat,.84,.22],[.06,.05,.3])])),glowMat,false)); }
+  if(skin?.glow){ const g=skin.glow;
+    lean.add(mesh(cached('skin:'+skin.id+fat+long+sport,()=>[
+      ...[1,-1].flatMap(x=>[box(g,[x*.19*fat,.55,0],[.08,.13,1.2*long]),box(g,[x*.18*fat,.72,-.72*long],[.07,.1,.38]),ball(g,[x*.23*fat,.86,.22],[.09,.09,.34]),
+        box(g,[x*.26,1.25,-.24],[.05,.6,.07],[sport?.55:.18,0,0]),box(g,[x*.19,.93,-.12],[.06,.06,.6],[.25,0,0])]),
+      torus(g,[0,1.9,sport?-.02:-.17],[.27,.27,.35],[Math.PI/2,0,0]),
+    ]),glowMat,false));
+    // poświata na asfalcie
+    const under=new THREE.Mesh(new THREE.CircleGeometry(1.25,24),new THREE.MeshBasicMaterial({color:g,transparent:true,opacity:.38,blending:THREE.AdditiveBlending,depthWrite:false}));
+    under.rotation.x=-Math.PI/2; under.scale.y=1.5; under.position.y=.04; root.add(under); }
+  if(look.champ) root.add(championCrown());
   lean.add(mesh(cached('headlight',()=>[ball(0xfff3c0,[0,.98,.72],[.13,.13,.09])]),glowMat,false));
   lean.add(mesh(cached('tail-light',()=>[box(0xff2020,[0,.74,-.92],[.18,.07,.05])]),glowMat,false));
   const wheels=[.82*long,-.72*long].map((z,i)=>{ const w=mesh(wheelGeo()); w.position.set(0,.45,z); w.scale.x=i?fat*1.4:fat; lean.add(w); return w; });

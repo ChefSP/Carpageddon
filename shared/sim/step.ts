@@ -1,6 +1,6 @@
 import { GAS, Z_MAX, LEVELS, PERKS, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
 import { emptyInput, type Input, type Player } from '../types';
-import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount, route, isEndless } from './core';
+import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount, route, isEndless, cursed } from './core';
 import { dayLevel } from '../daily';
 import { stepPlayer, stepBullets, summonStrong } from './player';
 import { stepEnemies, stepVehicles, stepThreats } from './enemies';
@@ -38,7 +38,7 @@ function offerPerks(w:World){
 export function choosePerk(w:World,pid:number,id:string){
   const p=w.s.players.find(q=>q.id===pid); if(!p||!p.offer.includes(id)) return;
   p.offer=[]; p.perks.push(id);
-  if(id==='hp'){ p.maxHp+=25; p.hp=p.maxHp; }
+  if(id==='hp'){ p.maxHp+=25; if(!cursed(w,'glod')) p.hp=p.maxHp; }
   if(id==='ammo'){ for(let i=0;i<WEAPONS.length;i++){ p.res[i]=WEAPONS[i].reserve; p.mag[i]=magSize(p,i);} p.bombs+=2; }
   emit(w,{k:'perk',p:pid});
 }
@@ -47,7 +47,7 @@ function intermission(w:World){
   const s=w.s; s.phase='break'; s.phaseT=12; s.bullets=s.bullets.filter(b=>b.owner>=0); s.hazards=[];
   for(const p of s.players){ // odpoczynek: wstają wszyscy, trochę zdrowia i amunicji
     if(!p.alive){ p.alive=true; p.hp=p.maxHp*.5; p.inv=3; emit(w,{k:'revive',x:p.x,y:1,z:p.z,p:p.id}); }
-    p.hp=Math.min(p.maxHp,p.hp+p.maxHp*.2);
+    if(!cursed(w,'glod')) p.hp=Math.min(p.maxHp,p.hp+p.maxHp*.2);
     for(const i of p.weapons) if(isFinite(WEAPONS[i].reserve)) p.res[i]=Math.min(WEAPONS[i].reserve,p.res[i]+Math.ceil(WEAPONS[i].reserve*.3));
     p.bombs=Math.min(6,p.bombs+(s.waveNum%2?1:0));
   }

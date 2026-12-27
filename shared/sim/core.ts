@@ -1,4 +1,4 @@
-import { GAS, DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, type EnemyType, type VehicleType } from '../data';
+import { GAS, DASH, ENEMIES, BOSSES, VEHICLES, WEAPONS, BIKES, LEVELS, ROAD_HALF, TONES, cleanCurses, type EnemyType, type VehicleType } from '../data';
 import type { State, Player, Enemy, Vehicle, Ev, Mode, Loadout } from '../types';
 
 export interface World { s:State; events:Ev[]; nextId:number; queue:{type:VehicleType; pool:EnemyType[]; cargo:number; at:number}[]; loose:{type:EnemyType; at:number}[]; obstacleT:number; wallT:number; strongLevel:number; rnd:()=>number; bossIdx:number; rebirth:number; droute:Record<Route,()=>number>|null; startLevel:number; }
@@ -21,7 +21,7 @@ export function createWorld(mode:Mode, level:number, seed=Date.now()):World{
   const rnd=make(seed);
   // w wyzwaniu dnia trasa (fale, przeszkody, bonusy) ma osobny generator — walka jej nie przestawia
   return { rnd, droute:mode==='daily'?{wave:make(seed^0x9e3779b9),obstacle:make(seed^0x517cc1b7),wall:make(seed^0x2545f491),perk:make(seed^0x6c8e9cf5)}:null, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, startLevel:mode==='daily'?level:0, bossIdx:0, rebirth:0,
-    s:{ t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1, rebirth:0,
+    s:{ curses:[], t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1, rebirth:0,
       players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[] } };
 }
 
@@ -32,6 +32,10 @@ export const isEndless=(m:Mode)=>m==='endless'||m==='daily';
 /** Poziom odrodzenia świata (w co-opie ustala go gospodarz). */
 export function setRebirth(w:World,n:number){ w.rebirth=w.s.rebirth=clamp(Math.floor(n)||0,0,10); }
 
+export const cursed=(w:World,id:string)=>w.s.curses.includes(id);
+/** Ustawiane przed dodaniem graczy. W wyzwaniu dnia klątw nie ma. */
+export function setCurses(w:World,list:unknown){ w.s.curses=w.s.mode==='daily'?[]:cleanCurses(list); }
+
 export function addPlayer(w:World, id:number, l:Loadout):Player{
   const up=l.upgrades||{}; const bike=BIKES[clamp(l.bike|0,0,BIKES.length-1)];
   const lvl=(k:string,max=5)=>clamp((up[k]|0),0,max);
@@ -41,7 +45,7 @@ export function addPlayer(w:World, id:number, l:Loadout):Player{
     hp:maxHp, maxHp, alive:true, revive:0, downT:0, inv:2, lives:lvl('life',2),
     weapon:0, weapons, mag:WEAPONS.map(d=>Math.round(d.mag*(1+.12*lvl('mag')))), res:WEAPONS.map(d=>d.reserve), reloadT:0, fireT:0, spin:0,
     boost:100*(1+.15*lvl('nitro')), boostMax:100*(1+.15*lvl('nitro')), boosting:false, dashT:0, dashX:0, dashZ:1, dashHeld:false, ram:[], bombs:1+lvl('bombs',3), bombT:0, hornT:0, aimx:0, aimy:1.2, aimz:20, firing:false,
-    score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, hammer:0, hammerT:0, honks:0, honkT:0, strong:0, hat:l.hat||'auto', quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
+    score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, hammer:0, hammerT:0, honks:0, honkT:0, strong:0, hat:l.hat||'auto', suit:l.suit??-1, helm:l.helm??-1, tone:l.tone??TONES[0], champ:!!l.champ, slippy:cursed(w,'slisko'), quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
   w.s.players.push(p); return p;
 }
 export const perkCount=(p:Player,id:string)=>{ let n=0; for(const x of p.perks) if(x===id) n++; return n; };
@@ -82,6 +86,7 @@ function addScore(p:Player,base:number){
 
 export function dropPickup(w:World,x:number,z:number,kind?:string){
   if(!kind){ const r=w.rnd(); kind=r<.3?'ammo':r<.52?'hp':r<.64?'nitro':r<.74?'bomb':r<.82?'shield':r<.9?'quad':r<.945?'frenzy':r<.975?'slow':'mlot'; }
+  if(kind==='hp'&&cursed(w,'glod')) kind='ammo';
   w.s.pickups.push({id:w.nextId++, kind, x:clamp(x,-ROAD_HALF+.5,ROAD_HALF-.5), z, t:0});
 }
 
@@ -95,7 +100,7 @@ export function damageEnemy(w:World,e:Enemy,dmg:number,owner:number,crit=false){
   w.s.totalKills++;
   if(p){
     p.kills++; addScore(p,d.score*(1+GAS.score*w.s.gas)); p.boost=Math.min(p.boostMax,p.boost+DASH.perKill); p.scales+=Math.max(1,Math.round(d.cost));
-    if(p.alive) p.hp=Math.min(p.maxHp,p.hp+1.5*perkCount(p,'vamp'));
+    if(p.alive&&!cursed(w,'glod')) p.hp=Math.min(p.maxHp,p.hp+1.5*perkCount(p,'vamp'));
     if(e.type==='dzwigar'){ p.strong++; p.scales+=200; dropPickup(w,e.x,e.z,'mlot'); dropPickup(w,e.x+2,e.z,'bomb'); emit(w,{k:'msg',s:'Karp Dźwigar padł! +200 łusek'}); }
     if(e.type==='zloty'){ p.gold++; wish(w,p,e); }
     else if(perkCount(p,'explode') && w.rnd()<.18*perkCount(p,'explode')) explode(w,e.x,e.y,e.z,3.5,70,owner);
@@ -107,7 +112,7 @@ export function damageEnemy(w:World,e:Enemy,dmg:number,owner:number,crit=false){
 // Złoty Karp „spełnia życzenie”
 function wish(w:World,p:Player,e:Enemy){
   const n=Math.floor(w.rnd()*3);
-  if(n===0){ for(const q of w.s.players){ q.alive=true; q.hp=q.maxHp; } emit(w,{k:'msg',s:'ŻYCZENIE: Zdrowia! Wszyscy w pełni sił.'}); }
+  if(n===0){ for(const q of w.s.players){ q.alive=true; q.hp=cursed(w,'glod')?Math.max(q.hp,q.maxHp*.5):q.maxHp; } emit(w,{k:'msg',s:'ŻYCZENIE: Zdrowia! Wszyscy w pełni sił.'}); }
   else if(n===1){ for(const q of w.s.players){ q.quad=12; q.frenzy=12; } emit(w,{k:'msg',s:'ŻYCZENIE: Mocy! Poczwórne obrażenia i szał.'}); }
   else { p.scales+=150; for(let i=0;i<5;i++) dropPickup(w,e.x+rand(w,-3,3),e.z+rand(w,-2,4)); emit(w,{k:'msg',s:'ŻYCZENIE: Pieniędzy! +150 łusek.'}); }
 }

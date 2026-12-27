@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { LEVELS, BIKES, PAINTS, WEAPONS } from '../shared/data';
-import { createWorld, addPlayer, setRebirth, type World } from '../shared/sim/core';
+import { LEVELS, BIKES, PAINTS, WEAPONS, TONES, EMOTES, cleanCurses } from '../shared/data';
+import { createWorld, addPlayer, setRebirth, setCurses, type World } from '../shared/sim/core';
 import type { Player } from '../shared/types';
 import { step, choosePerk } from '../shared/sim/step';
 import { emptyInput, type C2S, type S2C, type Input, type Loadout, type Mode, type Score, type Ev } from '../shared/types';
@@ -24,8 +24,8 @@ const MAX_PLAYERS=4, TICK=60, SNAP_EVERY=3;
 const store=await openStore(DATA).catch(e=>{ console.error('Nie można otworzyć bazy (sprawdź DATABASE_URL):',e.message); process.exit(1); });
 let scores:Score[]=store.kv.scores||[];
 /* ---------- pokoje ---------- */
-interface Client { ws:WebSocket; id:number; room?:Room; loadout:Loadout; ready:boolean; input:Input; key:string; latch:{jump:boolean;bomb:boolean;reload:boolean;horn:boolean;boost:boolean}; msgs:number; }
-interface Room { code:string; isPublic:boolean; mode:Mode; level:number; clients:Client[]; world?:World; events:Ev[]; tick:number; recorded:boolean; away:Map<string,Away>; }
+interface Client { ws:WebSocket; id:number; room?:Room; loadout:Loadout; ready:boolean; input:Input; key:string; user?:string; marks:number; latch:{jump:boolean;bomb:boolean;reload:boolean;horn:boolean;boost:boolean}; msgs:number; }
+interface Room { code:string; isPublic:boolean; mode:Mode; level:number; curses:string[]; clients:Client[]; world?:World; events:Ev[]; tick:number; recorded:boolean; away:Map<string,Away>; }
 // gracz, któremu zerwało internet: jego motocykl czeka na niego przez 3 minuty
 interface Away { player?:Player; id:number; host:boolean; until:number; }
 const AWAY_MS=180_000;
@@ -40,10 +40,11 @@ function cleanLoadout(l:any):Loadout{
   const up:Record<string,number>={}; for(const [k,v] of Object.entries(l?.upgrades||{})) if(k.length<12) up[k]=Math.max(0,Math.min(5,Math.floor(num(v))));
   return { name:String(l?.name||'Gracz').replace(/[<>&"']/g,'').trim().slice(0,14)||'Gracz', bike:Math.max(0,Math.min(BIKES.length-1,num(l?.bike)|0)), color:PAINTS.includes(l?.color)||SKINS.some(k=>k.color===l?.color)?l.color:PAINTS[0], hat:HATS.some(h=>h.id===l?.hat)?l.hat:'auto', upgrades:up,
     rebirth:Math.max(0,Math.min(10,num(l?.rebirth)|0)),
+    suit:PAINTS.includes(l?.suit)?l.suit:-1, helm:PAINTS.includes(l?.helm)?l.helm:-1, tone:TONES.includes(l?.tone)?l.tone:TONES[0],
     weapons:Array.isArray(l?.weapons)?l.weapons.filter((i:unknown)=>Number.isInteger(i)&&(i as number)>=0&&(i as number)<WEAPONS.length):[0,1] };
 }
 function makeCode(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c=''; do{ c=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join(''); }while(rooms.has(c)); return c; }
-function lobby(r:Room){ for(const c of r.clients) send(c,{t:'lobby',code:r.code,isPublic:r.isPublic,mode:r.mode,level:r.level,players:r.clients.map((q,i)=>({id:q.id,name:q.loadout.name,color:q.loadout.color,ready:q.ready,host:i===0}))}); }
+function lobby(r:Room){ for(const c of r.clients) send(c,{t:'lobby',code:r.code,isPublic:r.isPublic,mode:r.mode,level:r.level,curses:r.curses,players:r.clients.map((q,i)=>({id:q.id,name:q.loadout.name,color:q.loadout.color,ready:q.ready,host:i===0}))}); }
 /** dropped = zerwane połączenie (można wrócić), inaczej gracz sam wyszedł. */
 function leave(c:Client,dropped=false){
   const r=c.room; if(!r) return; c.room=undefined;
@@ -63,7 +64,7 @@ function rejoin(c:Client,code:string,key:string){
   const back=!!(r.world&&a.player);
   send(c,{t:'joined',code:r.code,you:c.id}); send(c,{t:'session',code:r.code,key,restored:back});
   if(r.world){
-    if(a.player){ a.player.inv=3; r.world.s.players.push(a.player); } else addPlayer(r.world,c.id,c.loadout);
+    if(a.player){ a.player.inv=3; r.world.s.players.push(a.player); } else addPlayer(r.world,c.id,loadoutOf(c));
     send(c,{t:'start'});
   }
   lobby(r);
@@ -73,20 +74,20 @@ function join(c:Client,r:Room){
   leave(c); c.room=r; c.ready=false; r.clients.push(c);
   send(c,{t:'joined',code:r.code,you:c.id}); send(c,{t:'session',code:r.code,key:c.key,restored:false});
   if(r.world){ // dołączenie w trakcie gry
-    addPlayer(r.world,c.id,c.loadout); send(c,{t:'start'});
+    addPlayer(r.world,c.id,loadoutOf(c)); send(c,{t:'start'});
   }
   lobby(r);
 }
 function createRoom(c:Client,isPublic:boolean,mode:Mode,level:number){
   if(rooms.size>=200) return send(c,{t:'error',msg:'Serwer jest pełny.'});
-  const r:Room={code:makeCode(),isPublic,mode,level,clients:[],events:[],tick:0,recorded:false,away:new Map()};
+  const r:Room={code:makeCode(),isPublic,mode,level,curses:[],clients:[],events:[],tick:0,recorded:false,away:new Map()};
   rooms.set(r.code,r); join(c,r);
 }
 function startGame(r:Room){
   r.world=createWorld(r.mode, r.mode==='campaign'?r.level:0); r.tick=0; r.recorded=false; r.events=[];
   for(const a of r.away.values()) a.player=undefined;
-  setRebirth(r.world,r.clients[0]?.loadout.rebirth||0);
-  for(const c of r.clients){ c.input=emptyInput(); addPlayer(r.world,c.id,c.loadout); send(c,{t:'start'}); }
+  setRebirth(r.world,r.clients[0]?.loadout.rebirth||0); setCurses(r.world,r.curses);
+  for(const c of r.clients){ c.input=emptyInput(); addPlayer(r.world,c.id,loadoutOf(c)); send(c,{t:'start'}); }
 }
 function finish(r:Room){
   const w=r.world!; r.recorded=true;
@@ -104,7 +105,7 @@ function handle(c:Client,m:C2S){
     case 'list': send(c,{t:'rooms',rooms:[...rooms.values()].filter(r=>r.isPublic&&r.clients.length&&r.clients.length<MAX_PLAYERS).slice(0,30).map(r=>({code:r.code,name:r.clients[0]?.loadout.name||'?',players:r.clients.length,max:MAX_PLAYERS,mode:r.mode,level:r.level,started:!!r.world}))}); break;
     case 'scores': send(c,{t:'scores',scores:(store.kv.scores||[]).slice(0,30)}); break;
     case 'ready': if(c.room&&!c.room.world){ c.ready=!!m.ready; lobby(c.room); } break;
-    case 'settings': if(c.room&&!c.room.world&&c.room.clients[0]===c){ c.room.mode=cleanMode(m.mode); c.room.level=cleanLevel(m.level); lobby(c.room); } break;
+    case 'settings': if(c.room&&!c.room.world&&c.room.clients[0]===c){ c.room.mode=cleanMode(m.mode); c.room.level=cleanLevel(m.level); if(m.curses) c.room.curses=cleanCurses(m.curses); lobby(c.room); } break;
     case 'start': { const r=c.room; if(!r||r.clients[0]!==c) break;
       if(r.world && !['over','win'].includes(r.world.s.phase)) break;
       if(!r.world && r.clients.some((q,i)=>i>0&&!q.ready)) return send(c,{t:'error',msg:'Nie wszyscy są gotowi.'});
@@ -118,6 +119,13 @@ function handle(c:Client,m:C2S){
       break; }
     case 'perk': if(c.room?.world) choosePerk(c.room.world,c.id,String(m.id)); break;
     case 'ping': send(c,{t:'pong',at:num(m.at)}); break;
+    case 'auth': c.user=api.userByToken(String(m.token).slice(0,100))?.key; break;
+    case 'emote': case 'mark': { const r=c.room, w=r?.world; if(!r||!w||Date.now()-c.marks<700) break; c.marks=Date.now();
+      if(m.t==='emote'){ const id=num(m.id,-1)|0; if(EMOTES[id]) r.events.push({k:'emote',p:c.id,a:id}); break; }
+      const x=num(m.x), y=num(m.y), z=num(m.z); if(Math.abs(x)>60||Math.abs(z)>90) break;
+      // pinezka przykleja się do najbliższego wroga w pobliżu
+      let best=0, bd=4.5; for(const t of [...w.s.enemies,...w.s.vehicles,...(w.s.boss?[w.s.boss]:[])]){ const d=Math.hypot(t.x-x,t.z-z); if(d<bd){ bd=d; best=t.id; } }
+      r.events.push({k:'mark',p:c.id,x,y,z,a:best}); break; }
   }
 }
 
@@ -148,7 +156,11 @@ setInterval(()=>{ const now=Date.now(); for(const r of rooms.values()){ for(cons
 
 /* ---------- HTTP + WebSocket ---------- */
 const MIME:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
-const api=makeApi(store,{ rooms:()=>[...rooms.values()].map(r=>({code:r.code,players:r.clients.map(c=>c.loadout.name),playing:!!r.world,isPublic:r.isPublic})) });
+const loadoutOf=(c:Client):Loadout=>({...c.loadout,champ:!!c.user&&c.user===api.championKey()});
+const api=makeApi(store,{
+  roomOf:(key:string)=>{ for(const r of rooms.values()) if(r.clients.some(c=>c.user===key)) return {code:r.code,playing:!!r.world,full:r.clients.length>=MAX_PLAYERS}; return null; },
+  closeRoom:(code:string)=>{ const r=rooms.get(code); if(!r) return; for(const c of r.clients){ send(c,{t:'error',msg:'Właściciel zamknął ten pokój.'}); send(c,{t:'closed'}); c.room=undefined; } rooms.delete(code); },
+  rooms:()=>[...rooms.values()].map(r=>({code:r.code,players:r.clients.map(c=>c.loadout.name),playing:!!r.world,isPublic:r.isPublic})) });
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.url==='/healthz'){ res.writeHead(200); res.end('ok'); return; }
@@ -163,7 +175,7 @@ const server=http.createServer(async(req,res)=>{
 });
 const wss=new WebSocketServer({server,maxPayload:16*1024});
 wss.on('connection',ws=>{
-  const c:Client={ws,id:nextId++,loadout:cleanLoadout({}),ready:false,input:emptyInput(),key:randomBytes(12).toString('hex'),latch:{jump:false,bomb:false,reload:false,horn:false,boost:false},msgs:0};
+  const c:Client={ws,id:nextId++,loadout:cleanLoadout({}),ready:false,marks:0,input:emptyInput(),key:randomBytes(12).toString('hex'),latch:{jump:false,bomb:false,reload:false,horn:false,boost:false},msgs:0};
   ws.on('message',raw=>{ if(++c.msgs>200) return; try{ const m=JSON.parse(String(raw)); if(m&&typeof m.t==='string') handle(c,m); }catch(e){ console.warn('Zła wiadomość',(e as Error).message); } });
   const limiter=setInterval(()=>c.msgs=0,1000);
   ws.on('close',()=>{ clearInterval(limiter); leave(c,true); });

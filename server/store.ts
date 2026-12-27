@@ -4,7 +4,7 @@ import { writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 
-export interface User { key:string; nick:string; salt:string; hash:string; tokens:string[]; created:number; seen:number; save:Record<string,any>|null; rev:number; banned?:boolean; gift?:number; did?:string; }
+export interface User { key:string; nick:string; salt:string; hash:string; tokens:string[]; created:number; seen:number; save:Record<string,any>|null; rev:number; banned?:boolean; gift?:number; did?:string; msg?:string; friends?:string[]; requests?:string[]; }
 export interface Store { kind:string; users:Map<string,User>; kv:Record<string,any>; saveUser(u:User):Promise<void>; deleteUser(key:string):Promise<void>; setKV(k:string,v:unknown):Promise<void>; }
 
 export async function openStore(dataDir:string):Promise<Store>{

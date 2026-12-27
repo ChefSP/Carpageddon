@@ -8,9 +8,10 @@ export function moveBike(p:Player,i:Input,dt:number){
   const sp=1+.15*perkCount(p,'speed');
   const maxX=10.5*bike.handling*sp, maxZ=9*bike.accel*sp;
   const sx=p.alive?clamp(i.sx,-1,1):0, sz=p.alive?clamp(i.sz,-1,1):0;
-  const k=1-Math.exp(-dt*9*bike.handling);
+  const grip=p.slippy?.28:1; // klątwa: śliska droga
+  const k=1-Math.exp(-dt*9*bike.handling*grip);
   p.vx+=(sx*maxX-p.vx)*k;
-  p.vz+=(sz*maxZ-p.vz)*(1-Math.exp(-dt*5*bike.accel));
+  p.vz+=(sz*maxZ-p.vz)*(1-Math.exp(-dt*5*bike.accel*grip));
   p.x+=p.vx*dt; p.z+=p.vz*dt;
   if(Math.abs(p.x)>ROAD_HALF){ p.x=Math.sign(p.x)*ROAD_HALF; p.vx*=-.25; }
   if(p.z<Z_MIN){p.z=Z_MIN;p.vz=0;} // przód: zamiast twardej ściany motocykl po szarży sprężyście wraca na limit

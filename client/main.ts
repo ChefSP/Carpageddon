@@ -1,4 +1,4 @@
-import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost, HATS, SKINS, type Cosmetic } from '../shared/data';
+import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost, HATS, SKINS, PAINTS as COLORS, TONES, CURSES, curseBonus, EMOTES, type Cosmetic } from '../shared/data';
 import { emptyInput, type Input, type State, type Ev, type Mode, type S2C, type RoomInfo, type Score } from '../shared/types';
 import { WAVES_PER_LEVEL } from '../shared/sim/step';
 import { GameView } from './render/view';
@@ -8,6 +8,7 @@ import { AudioSys } from './audio/audio';
 import { LocalSession, NetSession, Connection, type Session } from './net/session';
 import { runCheat, CHEAT_HELP } from './ui/cheats';
 import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart, unlocked } from './ui/save';
+import { CREDITS } from '../shared/credits';
 import { CHANGELOG } from '../shared/changelog';
 import { dayKey, dayLevel } from '../shared/daily';
 import { guideHtml } from './ui/guide';
@@ -19,8 +20,9 @@ const esc=(s:string)=>s.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const firstRun=(()=>{ try{ return !localStorage.getItem('carpageddon.save.v1'); }catch{ return false; } })();
 const save=loadSave(); if(firstRun&&isTouch) save.settings.quality='medium';
 const audio=new AudioSys(); audio.sfxVol=save.settings.sfx; audio.musicVol=save.settings.music;
-const conn=new Connection();
-const account=new Account(save,()=>{ if(!session&&!(screen!=='account'&&document.activeElement?.tagName==='INPUT')) render(); });
+const conn=new Connection(); conn.token=()=>account.token;
+const account=new Account(save,()=>{ if(account.notice){ alertBox(account.notice,7000); account.notice=''; }
+  if(!session&&!(screen!=='account'&&document.activeElement?.tagName==='INPUT')) render(); });
 let view:GameView;
 let session:Session|null=null;
 let screen='main';
@@ -40,7 +42,8 @@ addEventListener('keydown',e=>{
   if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   if(!keys.has(e.code)) pressed.add(e.code);
   keys.add(e.code);
-  if(cine&&(e.code==='Escape'||e.code==='Enter')) return stopCine();
+  if(cine&&(e.code==='Escape'||e.code==='Enter')) return finishCine();
+  if(!credits.classList.contains('hidden')&&e.code==='Escape') return stopCredits();
   if(e.code==='Escape'&&session&&!ended) togglePause();
   if(session){
     const p=lastState?.players.find(p=>p.id===session!.you);
@@ -111,10 +114,44 @@ function secretKeys(code:string){
   if(konami===KONAMI.length){ konami=0; secret('konami',1000,'Kod Dziadka'); }
   typed=(typed+code.replace('Key','')).slice(-6); if(typed==='CHRZAN') secret('chrzan',500,'Tajny przepis na chrzan');
 }
-function alertBox(t:string){ const d=document.createElement('div'); d.className='modal'; d.style.zIndex='40'; d.innerHTML=`<p class="big">${esc(t)}</p>`; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
+function alertBox(t:string,ms=2600){ const d=document.createElement('div'); d.className='modal'; d.style.zIndex='40'; d.innerHTML=`<p class="big">${esc(t)}</p>`; document.body.appendChild(d); setTimeout(()=>d.remove(),ms); }
 
 /* ================= MENU ================= */
 const menu=$('#menu');
+const isChamp=()=>!!account.nick&&account.nick===account.champ;
+const myLook=()=>({color:save.color,hat:save.hat,suit:save.suit,helm:save.helm,tone:save.tone,champ:isChamp()});
+const myLoadout=()=>({...loadout(save),champ:isChamp()});
+const hex=(c:number)=>'#'+c.toString(16).padStart(6,'0');
+const swatches=(attr:string,list:number[],sel:number,same=false)=>`<div class="row">${same?`<div class="swatch same ${sel<0?'sel':''}" data-${attr}="-1" title="Jak motor"></div>`:''}${list.map(c=>`<div class="swatch ${sel===c?'sel':''}" data-${attr}="${c}" style="background:${hex(c)}"></div>`).join('')}</div>`;
+function curseHtml(on:string[],host:boolean){
+  const b=curseBonus(on);
+  return `<h4>Klątwy — dobrowolne ${b?`· łuski +${Math.round(b*100)}%`:''}</h4><div class="grid">${CURSES.map(c=>`<div class="card ${on.includes(c.id)?'sel':''} ${host?'click':''}" ${host?`data-curse="${c.id}"`:''}><h3>${on.includes(c.id)?'☠ ':''}${c.name}</h3><p>${c.desc} <b class="money">+${Math.round(c.bonus*100)}% łusek</b></p></div>`).join('')}</div>`;
+}
+const toggle=(list:string[],id:string)=>list.includes(id)?list.filter(x=>x!==id):[...list,id];
+/* ---------- znajomi ---------- */
+let friendsData:{friends:{nick:string;online:boolean;room:{code:string;playing:boolean;full:boolean}|null;today:number}[];requests:string[];info?:string}|null=null, friendsMsg='';
+async function loadFriends(action?:{do:string;nick:string}){
+  if(!account.token) return;
+  const r=await account.friends(action);
+  if(r?.status===200){ friendsData=r.data; if(action) friendsMsg=r.data.info||''; }
+  else friendsMsg=r?.data?.error||'Brak połączenia z serwerem.';
+  if(screen==='friends'&&!session&&(action||document.activeElement?.id!=='fnick')) render();
+}
+setInterval(()=>{ if(screen==='friends'&&!session&&!document.hidden) loadFriends(); },8000);
+function friendsHtml(){
+  if(!account.nick) return `<div class="screen">${header('ZNAJOMI')}<div class="body"><p class="big">Znajomi działają na kontach.</p><p>Załóż konto albo się zaloguj, żeby dodawać graczy po nicku.</p><div class="row"><button class="primary" data-go="account">👤 Konto</button></div></div></div>`;
+  const F=friendsData;
+  return `<div class="screen">${header('ZNAJOMI')}<div class="body"><p class="money">${esc(friendsMsg)}</p><p class="err">${esc(netError)}</p>
+    <div class="row"><input type="text" id="fnick" maxlength="14" placeholder="Nick kolegi"><button class="primary" data-act="friendadd">Zaproś</button></div>
+    ${F?.requests.length?`<h4>Zaproszenia</h4><table>${F.requests.map(n=>`<tr><td>${esc(n)}</td><td><button data-fr="accept" data-nick="${esc(n)}">✓ Przyjmij</button> <button data-fr="decline" data-nick="${esc(n)}">✕</button></td></tr>`).join('')}</table>`:''}
+    <h4>Twoi znajomi</h4>${!F?'<p>Łączenie…</p>':!F.friends.length?'<p style="opacity:.7">Jeszcze nikogo. Wpisz nick kolegi (musi mieć konto).</p>':`<table><tr><th>Gracz</th><th>Teraz</th><th>Dzisiejsze wyzwanie</th><th></th></tr>${F.friends.map(f=>`<tr><td><i class="on-dot ${f.online?'on':''}"></i>${f.nick===account.champ?'👑 ':''}${esc(f.nick)}</td>
+      <td>${f.room?`${f.room.playing?'gra':'w poczekalni'} ${f.room.full?'(pełny)':`<button data-act="friendjoin" data-code="${esc(f.room.code)}">Dołącz</button>`}`:f.online?'w menu':'offline'}</td><td class="money">${f.today||'—'}</td><td><button data-fr="remove" data-nick="${esc(f.nick)}">Usuń</button></td></tr>`).join('')}</table>`}</div></div>`;
+}
+/* ---------- napisy końcowe ---------- */
+const credits=$('#credits');
+function startCredits(){ credits.querySelector('.roll')!.innerHTML=`<h1>CARPAGEDDON</h1>${CREDITS.map(([t,l])=>`<h4>${esc(t)}</h4>${l.map(n=>`<p>${esc(n)}</p>`).join('')}`).join('')}`; credits.classList.remove('hidden'); }
+function stopCredits(){ credits.classList.add('hidden'); credits.querySelector('.roll')!.innerHTML=''; }
+credits.querySelector('button')!.addEventListener('click',stopCredits); credits.addEventListener('animationend',stopCredits);
 function seenVersion(){ try{ return localStorage.getItem('carp.seen'); }catch{ return null; } }
 function rebirthCard(){
   const r=save.rebirth, ok=canRebirth(save), n=r+1;
@@ -127,9 +164,15 @@ function cosmeticBtn(c:Cosmetic,sel:boolean,attr:string,dot=''){
 }
 /* ---------- aplikacja (PWA) ---------- */
 let installPrompt:any=null; const standalone=matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches&&!document.fullscreenElement;
-addEventListener('beforeinstallprompt',(e:Event)=>{ e.preventDefault(); installPrompt=e; });
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const seenIosHint=()=>{ try{ return !!localStorage.getItem('carp.iosHint'); }catch{ return false; } };
+// przycisk tylko wtedy, gdy da się zainstalować (po instalacji przeglądarka przestaje to zgłaszać)
+const canInstall=()=>!standalone&&(!!installPrompt||(isIOS&&!seenIosHint()));
+const refreshMain=()=>{ if(screen==='main'&&!session) render(); };
+addEventListener('beforeinstallprompt',(e:Event)=>{ e.preventDefault(); installPrompt=e; refreshMain(); });
+addEventListener('appinstalled',()=>{ installPrompt=null; refreshMain(); });
 if(import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(()=>{});
-function show(name:string){ if(name==='changelog'){ try{ localStorage.setItem('carp.seen',CHANGELOG[0].v); }catch{} } screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); if(name==='daily') loadDaily(); }
+function show(name:string){ if(name==='changelog'){ try{ localStorage.setItem('carp.seen',CHANGELOG[0].v); }catch{} } screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); if(name==='daily') loadDaily(); if(name==='friends'){ friendsMsg=''; friendsData=null; loadFriends(); } }
 const header=(title:string,back='main',extra='')=>`<header><button data-go="${back}">← Wróć</button><h2>${title}</h2><div>${extra||`<span class="money">🐟 ${save.scales} łusek</span>`}</div></header>`;
 const modeNames:Record<Mode,string>={campaign:'Droga do Piekła',endless:'Niekończąca Wigilia',bossrush:'Parada Bossów',daily:'Wyzwanie dnia'};
 function modeCards(cur:Mode,curLevel:number,host:boolean){
@@ -144,19 +187,24 @@ function render(){
   if(session){ return renderOverlay(); }
   const S=save;
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
-    <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
-    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button>${standalone?'':'<button class="ver" data-act="install">📲 Zainstaluj grę</button>'}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.news?`<div class="news">📣 ${esc(account.news)}</div>`:''}${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="friends">🤝 ZNAJOMI${account.requests?`<span class="badge">${account.requests}</span>`:''}</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
+    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="credits">🎬 Twórcy</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <div class="announce">${account.news?`<div>📣 ${esc(account.news)}</div>`:''}${account.bonus&&account.bonus.until>Date.now()?`<div>⚡ Wydarzenie: łuski ×${+account.bonus.mult} do ${new Date(account.bonus.until).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'})}</div>`:''}</div>
     <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
-  else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}
+  else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}${curseHtml(save.curses,true)}
     <div class="row" style="margin-top:20px"><button class="primary" data-act="solo" style="font-size:28px">▶ ODPAL SILNIK</button></div><p style="opacity:.8;font-size:14px;line-height:2">${controls}</p></div></div>`;
   else if(screen==='garage') menu.innerHTML=`<div class="screen side">${header('GARAŻ')}<div class="body">
     <h4>Motocykle</h4>${BIKES.map((b,i)=>{ const own=S.bikes.includes(i); return `<div class="card ${S.bike===i?'sel':''}" style="margin-bottom:8px"><h3>${b.name}</h3><p>${b.desc}<br>Pancerz ${b.hp} · Zwrotność ${Math.round(b.handling*100)}% · Przyspieszenie ${Math.round(b.accel*100)}%</p><button data-bike="${i}" ${!own&&S.scales<b.cost?'disabled':''}>${S.bike===i?'✓ Wybrany':own?'Wybierz':`Kup za ${b.cost}`}</button></div>`; }).join('')}
-    <h4>Lakier</h4><div class="row">${PAINTS.map(c=>`<div class="swatch ${S.color===c?'sel':''}" data-paint="${c}" style="background:#${c.toString(16).padStart(6,'0')}"></div>`).join('')}</div>
-    <h4>Skórki</h4><div class="row">${SKINS.map(k=>cosmeticBtn(k,S.color===k.color,`data-paint="${k.color}"`,`#${k.color.toString(16).padStart(6,'0')}`)).join('')}</div>
+    <h4>Lakier motoru</h4>${swatches('paint',COLORS,S.color)}
+    <h4>Strój kierowcy</h4>${swatches('suit',COLORS,SKINS.some(k=>k.color===S.color)?-2:S.suit,true)}
+    <h4>Kask</h4>${swatches('helm',COLORS,SKINS.some(k=>k.color===S.color)?-2:S.helm,true)}
+    <h4>Kolor skóry</h4>${swatches('tone',TONES,S.tone)}
+    <h4>Zestawy (motor, strój i kask naraz)</h4><div class="row">${SKINS.map(k=>cosmeticBtn(k,S.color===k.color,`data-paint="${k.color}"`,`#${k.color.toString(16).padStart(6,'0')}`)).join('')}</div>
     <h4>Czapki</h4><div class="row">${HATS.map(h=>cosmeticBtn(h,S.hat===h.id,`data-hat="${h.id}"`)).join('')}</div>
     <h4>Arsenał</h4>${WEAPONS.map((w,i)=>{ const own=S.weapons.includes(i); return `<div class="card" style="margin-bottom:8px"><h3>${i+1}. ${w.name}</h3><p>${w.desc}</p>${own?'<b class="money">✓ W arsenale</b>':`<button data-weapon="${i}" ${S.scales<w.cost?'disabled':''}>Kup za ${w.cost}</button>`}</div>`; }).join('')}</div></div>`;
   else if(screen==='guide') menu.innerHTML=`<div class="screen">${header('PORADNIK')}<div class="body">${guideHtml()}</div></div>`;
   else if(screen==='daily') menu.innerHTML=dailyHtml();
+  else if(screen==='friends') menu.innerHTML=friendsHtml();
   else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
   else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO')}<div class="body"><p class="money">${esc(account.status)}</p>
     ${account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button data-act="logout">Wyloguj</button></div>`
@@ -189,7 +237,7 @@ function render(){
     menu.innerHTML=`<div class="screen">${header(L.isPublic?'POKÓJ PUBLICZNY':'POKÓJ PRYWATNY','leave','<span></span>')}<div class="body"><p class="err">${esc(netError)}</p>
       <div>Kod pokoju — podaj go znajomym:</div><div class="row"><span class="bigcode">${L.code}</span><button data-act="copy">Kopiuj</button></div>
       <h4>Ekipa (${L.players.length}/4)</h4><table>${L.players.map(p=>`<tr><td><span style="color:#${p.color.toString(16).padStart(6,'0')}">●</span> ${esc(p.name)}${p.id===myNetId?' (ty)':''}</td><td>${p.host?'👑 gospodarz':p.ready?'✅ gotowy':'⏳ czeka'}</td></tr>`).join('')}</table>
-      <h4>Tryb ${host?'':'(wybiera gospodarz)'}</h4>${modeCards(L.mode,L.level,host)}
+      <h4>Tryb ${host?'':'(wybiera gospodarz)'}</h4>${modeCards(L.mode,L.level,host)}${curseHtml(L.curses,host)}
       <div class="row" style="margin-top:18px">${host?`<button class="primary" data-act="start" ${L.players.some(p=>!p.host&&!p.ready)?'disabled':''}>▶ START</button>`:`<button class="primary" data-act="ready">${me?.ready?'Anuluj gotowość':'✓ Jestem gotowy'}</button>`}</div></div></div>`;
   }
 }
@@ -202,7 +250,7 @@ menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
 });
 menu.addEventListener('click',async e=>{
   audio.unlock();
-  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
+  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-curse],[data-fr],[data-suit],[data-helm],[data-tone],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
   if(!t||(t as HTMLButtonElement).disabled) return;
   const d=t.dataset; audio.play('ui');
   if(d.go){ if(d.go==='leave'){ forgetRoom(); conn.send({t:'leave'}); lobbyInfo=null; return show('multiplayer'); } return show(d.go); }
@@ -210,16 +258,23 @@ menu.addEventListener('click',async e=>{
   if(d.level){ startLevel=+d.level; if(screen==='lobby') conn.send({t:'settings',mode:lobbyInfo!.mode,level:startLevel}); }
   if(d.bike){ const i=+d.bike; if(!save.bikes.includes(i)){ if(save.scales<BIKES[i].cost) return; save.scales-=BIKES[i].cost; save.bikes.push(i); audio.play('buy'); } save.bike=i; }
   if(d.paint) save.color=+d.paint;
+  if(d.suit||d.helm){ if(SKINS.some(k=>k.color===save.color)) save.color=COLORS[0]; if(d.suit) save.suit=+d.suit; if(d.helm) save.helm=+d.helm; } // wybór części zdejmuje zestaw
+  if(d.tone) save.tone=+d.tone;
+  if(d.curse){ if(screen==='lobby') return conn.send({t:'settings',mode:lobbyInfo!.mode,level:lobbyInfo!.level,curses:toggle(lobbyInfo!.curses,d.curse)}); save.curses=toggle(save.curses,d.curse); }
+  if(d.fr){ if(d.fr==='remove'&&!confirm(`Usunąć ${d.nick} ze znajomych?`)) return; return void loadFriends({do:d.fr,nick:d.nick!}); }
   if(d.hat) save.hat=d.hat;
   if(d.weapon){ const i=+d.weapon; if(!save.weapons.includes(i)&&save.scales>=WEAPONS[i].cost){ save.scales-=WEAPONS[i].cost; save.weapons.push(i); audio.play('buy'); } }
   if(d.up){ const l=save.upgrades[d.up]||0, c=upgradeCost(d.up,l); if(save.scales>=c&&l<UPGRADES.find(u=>u.id===d.up)!.max){ save.scales-=c; save.upgrades[d.up]=l+1; audio.play('buy'); } }
   if(d.q){ save.settings.quality=d.q as 'low'; view.setQuality(d.q); }
-  if(d.join) conn.send({t:'join',code:d.join,loadout:loadout(save)});
+  if(d.join) conn.send({t:'join',code:d.join,loadout:myLoadout()});
   switch(d.act){
     case 'logo': if(++logoClicks===12) secret('logo',300,'Karp wigilijny cię pozdrawia'); return;
     case 'solo': return startSolo();
     case 'daily': return startDaily();
-    case 'install': if(installPrompt){ installPrompt.prompt(); installPrompt=null; return; } show('guide'); $('#appinfo').scrollIntoView(); return;
+    case 'credits': return startCredits();
+    case 'friendadd': { const nick=$<HTMLInputElement>('#fnick').value.trim(); if(nick) loadFriends({do:'add',nick}); return; }
+    case 'friendjoin': return void conn.open().then(()=>{ conn.hello(); conn.send({t:'join',code:d.code!,loadout:myLoadout()}); }).catch(e=>{ netError=e.message; render(); });
+    case 'install': if(installPrompt){ installPrompt.prompt(); installPrompt=null; return render(); } try{ localStorage.setItem('carp.iosHint','1'); }catch{} show('guide'); $('#appinfo').scrollIntoView(); return;
     case 'rejoin': roomKey=savedRoom(); return void reconnect();
     case 'login': case 'register': return void account.enter(d.act,$<HTMLInputElement>('#acnick').value,$<HTMLInputElement>('#acpass').value);
     case 'rebirth': if(!confirm('Odrodzić się? Łuski, motocykle, broń i ulepszenia przepadną.')) return; if(rebirth(save)){ startLevel=0; audio.play('buy'); } break;
@@ -228,9 +283,9 @@ menu.addEventListener('click',async e=>{
     case 'shake': save.settings.shake=!save.settings.shake; break;
     case 'road': save.settings.roadMode=save.settings.roadMode==='front'?'always':save.settings.roadMode==='always'?'never':'front'; view.env.roadMode=save.settings.roadMode; break;
     case 'numbers': save.settings.numbers=!save.settings.numbers; break;
-    case 'quick': conn.send({t:'quick',loadout:loadout(save)}); break;
-    case 'create-public': case 'create-private': conn.send({t:'create',loadout:loadout(save),isPublic:d.act==='create-public',mode:'campaign',level:0}); break;
-    case 'join': conn.send({t:'join',code:$<HTMLInputElement>('#code').value,loadout:loadout(save)}); return;
+    case 'quick': conn.send({t:'quick',loadout:myLoadout()}); break;
+    case 'create-public': case 'create-private': conn.send({t:'create',loadout:myLoadout(),isPublic:d.act==='create-public',mode:'campaign',level:0}); break;
+    case 'join': conn.send({t:'join',code:$<HTMLInputElement>('#code').value,loadout:myLoadout()}); return;
     case 'refresh': return void connectAndList();
     case 'ready': conn.send({t:'ready',ready:!lobbyInfo?.players.find(p=>p.id===myNetId)?.ready}); return;
     case 'start': conn.send({t:'start'}); return;
@@ -243,7 +298,7 @@ menu.addEventListener('click',async e=>{
 });
 
 async function connectAndList(){
-  try{ await conn.open(); netError=''; conn.send({t:'list'}); }
+  try{ await conn.open(); netError=''; conn.hello(); conn.send({t:'list'}); }
   catch(e){ netError=(e as Error).message; if(screen==='multiplayer') render(); }
 }
 async function fetchScores(){ serverScores=null; try{ await conn.open(); conn.send({t:'scores'}); }catch(e){ netError=(e as Error).message; if(screen==='leaderboard') render(); } }
@@ -254,6 +309,7 @@ conn.on=(m:S2C)=>{
   else if(m.t==='scores'){ serverScores=m.scores; if(screen==='leaderboard'&&!session) render(); }
   else if(m.t==='joined'){ myNetId=m.you; netError=''; }
   else if(m.t==='lobby'){ lobbyInfo=m; mode=m.mode; startLevel=m.level; if(!session){ screen='lobby'; render(); } else if(ended) render(); }
+  else if(m.t==='closed'){ forgetRoom(); lobbyInfo=null; if(session?.online){ if(!ended) finishRun(); endSession(); } screen='multiplayer'; render(); }
   else if(m.t==='start'){ if(session) endSession(); begin(new NetSession(conn,myNetId)); }
   else if(m.t==='session') onSession(m);
   else if(m.t==='error'){ if(reconnecting){ answered?.(); return giveUp(m.msg); } netError=m.msg; if(session) toast(m.msg); else render(); }
@@ -270,7 +326,7 @@ conn.onClose=()=>{
 let earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0};
 /* ---------- wyzwanie dnia: wszyscy jadą tym samym motocyklem, tą samą trasą ---------- */
 let dailyBoard:{day:string;list:{name:string;score:number;kills:number;wave:number}[];last:{name:string;score:number}[]}|null=null, dailyError='';
-function startDaily(){ const day=dayKey(); begin(new LocalSession('daily',0,{...loadout(save),bike:0,upgrades:{},weapons:[0,1,2],rebirth:0},day)); }
+function startDaily(){ const day=dayKey(); begin(new LocalSession('daily',0,{...myLoadout(),bike:0,upgrades:{},weapons:[0,1,2],rebirth:0},day)); }
 type Run={day:string;score:number;kills:number;wave:number};
 function pendingRun():Run|null{ try{ const r=JSON.parse(localStorage.getItem('carp.daily')||'null'); return r?.day===dayKey()?r:null; }catch{ return null; } }
 function dailyBest(day:string):number{ try{ const r=JSON.parse(localStorage.getItem('carp.best')||'null'); return r?.day===day?+r.score:0; }catch{ return 0; } }
@@ -287,6 +343,7 @@ function dailyHtml(){
   const day=dayKey(), L=LEVELS[dayLevel(day)], mine=dailyBest(day), b=dailyBoard?.day===day?dailyBoard:null;
   return `<div class="screen">${header('WYZWANIE DNIA')}<div class="body"><p class="big">${day.split('-').reverse().join('.')} · start: ${L.name}</p>
     <p>Ta sama trasa dla wszystkich. Wszyscy mają Rometa Komara, trzy bronie i zero ulepszeń. Jedziesz, aż padniesz. Liczy się Twój najlepszy wynik z dzisiaj, próbować możesz do woli. Nowa trasa o północy.</p>
+    ${account.champ?`<p class="money">👑 Mistrz z wczoraj: ${esc(account.champ)}</p>`:'<p style="opacity:.75">Zwycięzca dnia dostaje jutro koronę nad głową i 500 łusek.</p>'}
     <div class="row"><button class="primary" data-act="daily" style="font-size:24px">▶ JADĘ</button></div>
     ${mine?`<p class="money">Twój dzisiejszy rekord: ${mine}</p>`:''}${account.nick?'':'<p class="err">Zaloguj się w zakładce KONTO, żeby trafić do rankingu.</p>'}
     <h4>Dzisiejszy ranking</h4>${b?b.list.length?`<table><tr><th>#</th><th>Kierowca</th><th>Punkty</th><th>Karpie</th><th>Fala</th></tr>${b.list.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.name)}</td><td class="money">${+x.score}</td><td>${+x.kills}</td><td>${+x.wave}</td></tr>`).join('')}</table>`:'<p>Nikt jeszcze nie jechał. Bądź pierwszy.</p>':`<p>${dailyError||'Łączenie…'}</p>`}
@@ -308,7 +365,7 @@ async function reconnect(){
     try{
       await conn.open(); if(!reconnecting||!roomKey) return;
       const got=new Promise<void>(res=>{ answered=res; setTimeout(res,5000); });
-      conn.send({t:'rejoin',code:roomKey.code,key:roomKey.key,loadout:loadout(save)}); await got;
+      conn.send({t:'rejoin',code:roomKey.code,key:roomKey.key,loadout:myLoadout()}); await got;
     }catch{ /* jeszcze nie ma sieci */ }
     if(reconnecting) await new Promise(res=>setTimeout(res,2000));
   }
@@ -327,9 +384,9 @@ function onSession(m:Extract<S2C,{t:'session'}>){
   if(session?.online){ if(m.restored) keptEarned=earned; else if(!ended) finishRun(); session=null; endSession(); }
 }
 
-function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,loadout(save))); }
+function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,myLoadout(),undefined,save.curses)); }
 function begin(s:Session){
-  resetTouch(); goFullscreen(); stopCine(); account.event('game'); session=s; cheating=false; cheated=false; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k='';
+  resetTouch(); goFullscreen(); stopCine(); account.event('game'); session=s; cheating=false; cheated=false; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k=''; stopCredits(); emotes.clear(); marks=[]; netError='';
   view.reset(); view.hideMenu(); menu.innerHTML=''; (document.activeElement as HTMLElement)?.blur();
   $('#hud').classList.remove('hidden'); document.body.classList.add('playing'); $('#banner').classList.remove('show'); $('#toast').innerHTML=''; $('#labels').innerHTML=''; floaters=[];
   if(keptEarned){ earned=keptEarned; keptEarned=null; }
@@ -340,12 +397,14 @@ function endSession(){
 function quit(){ const online=session?.online; if(online) forgetRoom(); if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
 function togglePause(){ paused=!paused; render(); }
 
-const rebirthBonus=(scales:number,r:number)=>Math.round(scales*.25*r);
+/** Premia do łusek: odrodzenie, klątwy i wydarzenie ustawione przez właściciela. */
+const eventBonus=()=>account.bonus&&account.bonus.until>Date.now()?account.bonus.mult-1:0;
+const extraScales=(scales:number,s:State)=>Math.round(scales*(.25*s.rebirth+curseBonus(s.curses||[])+eventBonus()));
 /** Zapisuje łupy z rozgrywki (również przy wyjściu w trakcie). */
 function finishRun(){
   const s=lastState, p=s?.players.find(p=>p.id===session?.you); if(!s||!p) return [];
   if(cheated){ persist(save); return []; } // testy nie psują rankingu, statystyk ani osiągnięć
-  save.scales+=p.scales+rebirthBonus(p.scales,s.rebirth); save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.strong=(save.stats.strong||0)+(p.strong||0); save.stats.games++;
+  save.scales+=p.scales+extraScales(p.scales,s); save.stats.kills+=p.kills; save.stats.vehicles+=p.vkills; save.stats.bestCombo=Math.max(save.stats.bestCombo,p.bestCombo); save.stats.gold+=p.gold; save.stats.bosses+=earned.bosses; save.stats.king+=earned.king; save.stats.strong=(save.stats.strong||0)+(p.strong||0); save.stats.games++;
   if(p.score>0){ save.scores.push({name:save.name,score:p.score,kills:p.kills,wave:s.waveNum,mode:s.mode,players:s.players.length,date:new Date().toISOString().slice(0,10)}); save.scores.sort((a,b)=>b.score-a.score); save.scores=save.scores.slice(0,20); }
   if(s.mode==='daily'&&session instanceof LocalSession&&session.day){
     const date=session.day; if(p.score>dailyBest(date)) try{ localStorage.setItem('carp.best',JSON.stringify({day:date,score:p.score})); }catch{}
@@ -361,7 +420,7 @@ function renderOverlay(){
   if(ended&&s&&p){
     const win=s.phase==='win';
     menu.innerHTML=`<div class="modal"><h2>${win?'ŚWIĘTA URATOWANE!':'ZJEDZONY PRZEZ KARPIE'}</h2><p>${win?'Pierwsza gwiazdka świeci. Na stole pierogi. Karpie… w wannach.':'W tym roku karp je ciebie.'}</p>
-      <table><tr><td>Punkty</td><td class="money">${p.score}</td></tr><tr><td>Pokonane karpie</td><td>${p.kills}</td></tr><tr><td>Zniszczone pojazdy</td><td>${p.vkills}</td></tr><tr><td>Najlepsze combo</td><td>×${p.bestCombo}</td></tr><tr><td>Zdobyte łuski</td><td class="money">+${p.scales}${s.rebirth?` i +${rebirthBonus(p.scales,s.rebirth)} za odrodzenie`:''}</td></tr>
+      <table><tr><td>Punkty</td><td class="money">${p.score}</td></tr><tr><td>Pokonane karpie</td><td>${p.kills}</td></tr><tr><td>Zniszczone pojazdy</td><td>${p.vkills}</td></tr><tr><td>Najlepsze combo</td><td>×${p.bestCombo}</td></tr><tr><td>Zdobyte łuski</td><td class="money">+${p.scales}${extraScales(p.scales,s)?` i +${extraScales(p.scales,s)} premii`:''}</td></tr>
       ${s.players.length>1?s.players.map(q=>`<tr><td>${esc(q.name)}</td><td>${q.score}</td></tr>`).join(''):''}</table>
       <p class="money">${gotAch.map(a=>'🏅 '+esc(a)).join('<br>')}</p>
       ${session!.online?(lobbyInfo?.players.find(q=>q.id===myNetId)?.host?'<button class="primary" data-act="again">↻ Jeszcze raz (cała ekipa)</button>':'<p>Czekaj, aż gospodarz zacznie od nowa…</p>'):'<button class="primary" data-act="again">↻ Jeszcze raz</button>'}
@@ -375,9 +434,11 @@ let gotAch:string[]=[];
 
 /* ================= CUTSCENKA ================= */
 let cine:Cutscene|null=null, cineStep=0;
-function startCine(){ cineStep=0; audio.cine=true; cine=new Cutscene(save.bike,save.color); $('#cine').classList.remove('hidden'); $('#hud').classList.add('hidden'); menu.innerHTML=''; audio.intensity=0; audio.key=48; audio.bpm=92; }
+function startCine(){ cineStep=0; audio.cine=true; cine=new Cutscene(save.bike,myLook()); $('#cine').classList.remove('hidden'); $('#hud').classList.add('hidden'); menu.innerHTML=''; audio.intensity=0; audio.key=48; audio.bpm=92; }
 function stopCine(){ if(!cine) return; cine.dispose(); cine=null; audio.cine=false; audio.stopVoice(); $('#cine').classList.add('hidden'); if(session&&ended) render(); }
-$('#cine button').addEventListener('click',stopCine);
+/** Koniec finału (obejrzany albo pominięty) — potem lecą napisy. */
+function finishCine(){ if(!cine) return; stopCine(); startCredits(); }
+$('#cine button').addEventListener('click',finishCine);
 
 /* ================= HUD ================= */
 let heartT=0, gasOn=false;
@@ -407,10 +468,28 @@ function onEvents(events:Ev[],s:State){
       case 'down': if(s.players.length>1&&e.p!==you) toast(`${e.s} leży! Podjedź, żeby pomóc.`); break;
       case 'hurt': if(e.p===you){ const v=$('#vignette'); v.style.opacity='1'; setTimeout(()=>v.style.opacity='0',120); if(save.settings.shake) view.fx.shake=Math.min(1,view.fx.shake+.35); } break;
       case 'horn': toast('TRĄĄĄB!'); break;
+      case 'emote': emotes.set(e.p!,{t:EMOTES[e.a!]||'',until:performance.now()+2500}); audio.play('ui'); break;
+      case 'mark': marks=[...marks.filter(m=>m.p!==e.p),{p:e.p!,x:e.x!,y:e.y!,z:e.z!,a:e.a||0,until:performance.now()+5000}]; audio.play('ui'); break;
       case 'over': case 'win': break;
     }
   }
 }
+
+/* ---------- emotki i „pokaż cel” (co-op) ---------- */
+const emotes=new Map<number,{t:string;until:number}>();
+let marks:{p:number;x:number;y:number;z:number;a:number;until:number}[]=[];
+const EKEYS=['7','8','9','0'];
+const social=$('#social');
+social.innerHTML=EMOTES.map((e,i)=>`<button data-emote="${i}">${e}${EKEYS[i]?`<kbd>${EKEYS[i]}</kbd>`:''}</button>`).join('')+'<button data-mark>🎯<kbd>V</kbd></button>';
+function sendMark(){
+  if(!session?.online||!lastState||ended) return;
+  const hit=isTouch?view.autoAim(lastState,session.you):view.aim(mx,my,lastState);
+  if(hit) conn.send({t:'mark',x:hit[0],y:hit[1],z:hit[2]});
+}
+social.addEventListener('pointerdown',e=>{ const b=(e.target as HTMLElement).closest('button'); if(!b) return; e.preventDefault(); audio.unlock(); b.dataset.emote?conn.send({t:'emote',id:+b.dataset.emote}):sendMark(); });
+addEventListener('keydown',e=>{ if(!session?.online||e.repeat||(e.target as HTMLElement).tagName==='INPUT') return;
+  const i=EKEYS.indexOf(e.code.replace('Digit','')); if(e.code.startsWith('Digit')&&i>=0) conn.send({t:'emote',id:i}); if(e.code==='KeyV') sendMark(); });
+addEventListener('mousedown',e=>{ if(e.button===1&&session?.online){ e.preventDefault(); sendMark(); } });
 
 /** Aktywne boosty: kolorowa poświata dookoła ekranu i duże plakietki z licznikiem. */
 let buffKey='';
@@ -418,6 +497,7 @@ function buffHud(s:State,p:State['players'][number]){
   const list=([['#ffe040','🔨 RĘKA JAK MŁOT',p.hammer],['#c060ff','×4 OBRAŻENIA',p.quad],['#ff8a20','SZAŁ — bez przeładowań',p.frenzy],['#30e0d0','TARCZA',p.shield]] as const).filter(b=>p.alive&&b[2]>0);
   const chips=list.map(([c,n,t])=>`<span class="${t<2?'end':''}" style="--c:${c}">${n} <b>${Math.ceil(t)}s</b></span>`);
   if(s.gas>.2) chips.push(`<span style="--c:#ff4030">PEŁNY GAZ · punkty ×${(1+GAS.score*s.gas).toFixed(1)}</span>`);
+  for(const c of CURSES) if(s.curses?.includes(c.id)) chips.push(`<span style="--c:#9040c0">☠ ${c.name}</span>`);
   if(p.lives>0) chips.push(`<span style="--c:#d0b060">sianko ×${p.lives}</span>`);
   const html=chips.join(''); if(html!==buffKey){ buffKey=html; $('#buffs').innerHTML=html; }
   const g=$('#buffglow'); // najwyżej trzy kolory naraz, od zewnątrz do środka
@@ -459,6 +539,16 @@ function hud(s:State,dt:number){
   lab.querySelectorAll('.tag,.arrow').forEach(e=>e.remove());
   const add=(cls:string,x:number,y:number,text='',rot?:number)=>{ const d=document.createElement('div'); d.className=cls; d.textContent=text; d.style.left=x+'px'; d.style.top=y+'px'; if(rot!==undefined) d.style.transform=`rotate(${rot}rad)`; lab.appendChild(d); };
   if(s.players.length>1) for(const q of s.players){ const sc=view.project(q.x,q.y+3,q.z); if(!sc.behind) add('tag'+(q.alive?'':' down'),sc.x,sc.y,q.alive?q.name:`✚ ${q.name} ${Math.round(q.revive*100)}%`); }
+  social.classList.toggle('hidden',!(session!.online&&s.players.length>1));
+  const now=performance.now();
+  for(const q of s.players){ const em=emotes.get(q.id); if(!em||em.until<now) continue; const sc=view.project(q.x,q.y+4,q.z); if(!sc.behind) add('tag emote',sc.x,sc.y,em.t); }
+  marks=marks.filter(m=>m.until>now);
+  for(const m of marks){
+    const t=m.a?[...s.enemies,...s.vehicles,...(s.boss?[s.boss]:[])].find(o=>o.id===m.a):undefined;
+    if(m.a&&!t){ m.until=0; continue; } // cel zniszczony
+    const sc=view.project(t?.x??m.x,(t?1.6:m.y)+1,t?.z??m.z); if(sc.behind) continue;
+    add('tag mark',Math.max(50,Math.min(innerWidth-50,sc.x)),Math.max(60,Math.min(innerHeight-60,sc.y)),`🎯 ${s.players.find(q=>q.id===m.p)?.name||''}`);
+  }
   let arrows=0;
   for(const t of [...s.enemies,...s.vehicles]){ const sc=view.project(t.x,1.5,t.z); if(!sc.behind&&sc.x>0&&sc.x<innerWidth&&sc.y>0&&sc.y<innerHeight) continue; if(++arrows>10) break;
     const a=Math.atan2(-(t.x-p.x),t.z-p.z); const cx=innerWidth/2+Math.sin(a)*innerWidth*.34, cy=innerHeight/2-Math.cos(a)*innerHeight*.34; add('arrow'+('type' in t&&t.type==='zloty'?' gold':''),cx,cy,'',a); }
@@ -471,8 +561,8 @@ let lastT=performance.now();
 function frame(now:number){
   const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
   try{
-    if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,save.color,screen==='garage',save.hat); pressed.clear(); }
-    else if(cine){ view.renderCine(cine,dt); if(cine.index!==cineStep){ cineStep=cine.index; cine.hold(audio.voice(cineStep)); } if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) stopCine(); pressed.clear(); }
+    if(!session){ audio.intensity=0; audio.key=45; view.showMenu(dt,save.bike,myLook(),screen==='garage'); pressed.clear(); }
+    else if(cine){ view.renderCine(cine,dt); if(cine.index!==cineStep){ cineStep=cine.index; cine.hold(audio.voice(cineStep)); } if(cine.splash) audio.play('hit'); const t=cine.caption, el=$('#cine p'); if(el.textContent!==t) el.textContent=t; if(cine.done) finishCine(); pressed.clear(); }
     else if((paused||cheating)&&!session.online&&!ended){ pressed.clear(); }
     else {
       const input=paused||ended?emptyInput():readInput(lastState);

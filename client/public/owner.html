@@ -2,10 +2,10 @@
 <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>CARPAGEDDON — panel właściciela</title>
 <style>
 body{margin:0;background:#0b0d18;color:#f4f2ea;font-family:system-ui,sans-serif;padding:16px;max-width:980px;margin:auto}h1{color:#ffc21c}h2{font-size:18px;margin-top:28px;border-bottom:1px solid #333a;padding-bottom:6px}
-input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #445;background:#161a2c;color:#fff}button{cursor:pointer}button:hover{border-color:#ffc21c}
+select,input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #445;background:#161a2c;color:#fff}button{cursor:pointer}button:hover{border-color:#ffc21c}
 .tiles{display:flex;flex-wrap:wrap;gap:10px}.tile{background:#161a2c;border-radius:8px;padding:10px 16px;min-width:110px}.tile b{display:block;font-size:26px;color:#ffc21c}
 .wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid #2a2e44;text-align:left;white-space:nowrap}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.err{color:#ff8a80}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.err{color:#ff8a80}pre{background:#161a2c;padding:10px;border-radius:8px;white-space:pre-wrap}
 </style></head><body>
 <h1>🐟 Panel właściciela</h1>
 <form id="login" class="row"><input type="password" id="pw" placeholder="Hasło właściciela" autocomplete="current-password"><button>Wejdź</button></form>
@@ -13,9 +13,12 @@ input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #4
 <main id="app" hidden>
 <div class="tiles" id="tiles"></div><p id="who"></p>
 <h2>Ogłoszenie w menu gry</h2><div class="row"><input id="news" maxlength="200" style="flex:1" placeholder="np. Nowa aktualizacja!"><button id="saveNews">Zapisz</button></div>
+<h2>Wydarzenie: więcej łusek</h2><div class="row"><select id="mult"><option value="2">×2</option><option value="3">×3</option><option value="5">×5</option></select><input id="hours" type="number" min="1" max="720" value="24" style="width:90px"> godz. <button id="startEvent">Włącz</button><button id="stopEvent">Wyłącz</button></div><p id="eventInfo"></p>
+<h2>Wszyscy gracze</h2><div class="row"><button id="giftAll">Łuski dla wszystkich kont</button><button id="reg"></button><button id="export">Pobierz kopię danych</button></div>
 <h2>Twoje linki w menu gry</h2><div id="links"></div><div class="row"><button id="addLink">+ Dodaj link</button><button id="saveLinks">Zapisz linki</button></div>
 <h2>Pokoje teraz</h2><div class="wrap"><table id="rooms"></table></div>
-<h2>Konta</h2><div class="wrap"><table id="users"></table></div>
+<h2>Konta</h2><pre id="info" hidden></pre><div class="wrap"><table id="users"></table></div>
+<h2>Wyzwanie dnia <button id="clearDaily">Wyczyść dzisiejsze</button></h2><p id="champ"></p><div class="wrap"><table id="daily"></table></div>
 <h2>Ranking multiplayer <button id="clearScores">Wyczyść cały</button></h2><div class="wrap"><table id="scores"></table></div>
 </main>
 <script>
@@ -30,16 +33,27 @@ async function load(){const d=await api('overview');$('#app').hidden=false;$('#l
  const t=$('#tiles');t.replaceChildren();for(const [n,v] of [['Konta',d.accounts],['Online teraz',d.online],['Aktywni 24 h',d.day],['Aktywni 7 dni',d.week],['Wejścia',d.visits],['Rozegrane gry',d.games]]){const x=el('div',n);x.className='tile';x.prepend(el('b',v));t.append(x)}
  $('#who').textContent='Teraz w grze: '+(d.onlineNames.join(', ')||'nikogo')+' · Baza: '+d.db;
  if(first){first=false;$('#news').value=d.news;$('#links').replaceChildren();d.links.forEach(linkRow)}
- $('#rooms').replaceChildren(row(['Kod','Gracze','Stan','Typ'],true),...d.rooms.map(r=>row([r.code,r.players.join(', '),r.playing?'gra':'poczekalnia',r.isPublic?'publiczny':'prywatny'])));
+ $('#rooms').replaceChildren(row(['Kod','Gracze','Stan','Typ',''],true),...d.rooms.map(r=>row([r.code,r.players.join(', '),r.playing?'gra':'poczekalnia',r.isPublic?'publiczny':'prywatny',el('button','Zamknij',()=>{if(confirm('Zamknąć pokój '+r.code+'?'))act({do:'closeRoom',code:r.code})})])));
+ $('#eventInfo').textContent=d.bonus?'Trwa: łuski ×'+d.bonus.mult+' do '+new Date(d.bonus.until).toLocaleString('pl-PL'):'Brak wydarzenia.';
+ $('#reg').textContent=d.regOff?'Włącz rejestrację (teraz wyłączona)':'Wyłącz rejestrację';
+ $('#champ').textContent='Mistrz z wczoraj: '+(d.champ||'brak');
+ $('#daily').replaceChildren(row(['Nick','Punkty'],true),...d.daily.map(x=>row([x.name,x.score])));
  const day=ms=>new Date(ms).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'});
  $('#users').replaceChildren(row(['Nick','Łuski','Karpie','Gry','Założone','Ostatnio',''],true),...d.users.map(u=>{const b=el('span');
-  b.append(el('button','± łuski',()=>{const n=prompt('Ile łusek dodać (minus = zabrać)?','500');if(n)act({do:'scales',key:u.key,amount:+n})}),
+  b.append(el('button','Szczegóły',()=>player(u.key)),el('button','Wiadomość',()=>{const t=prompt('Wiadomość dla '+u.nick);if(t)act({do:'message',key:u.key,text:t})}),el('button','Wyloguj',()=>act({do:'logoutUser',key:u.key})),el('button','± łuski',()=>{const n=prompt('Ile łusek dodać (minus = zabrać)?','500');if(n)act({do:'scales',key:u.key,amount:+n})}),
    el('button','Nowe hasło',()=>{const p=prompt('Nowe hasło dla '+u.nick);if(p)act({do:'password',key:u.key,password:p})}),
    el('button',u.banned?'Odblokuj':'Zablokuj',()=>act({do:'ban',key:u.key})),
    el('button','Usuń',()=>{if(confirm('Usunąć konto '+u.nick+'? Tego nie da się cofnąć.'))act({do:'delete',key:u.key})}));
   return row([u.nick+(u.banned?' ⛔':''),u.scales,u.kills,u.games,day(u.created),day(u.seen),b])}));
  $('#scores').replaceChildren(row(['Nick','Punkty','Fala','Data',''],true),...d.scores.map((s,i)=>row([s.name,s.score,s.wave,s.date,el('button','Usuń',()=>act({do:'delScore',index:i}))])));
 }
+async function player(k){try{const p=await api('player/'+encodeURIComponent(k));const s=p.stats;$('#info').hidden=false;$('#info').textContent=p.nick+'\nLokacja: '+p.level+'/7 · Odrodzenie: '+p.rebirth+' · Łuski: '+p.scales+'\nMotocykle: '+p.bikes+' · Bronie: '+p.weapons+'\nGry: '+(s.games||0)+' · Karpie: '+(s.kills||0)+' · Bossowie: '+(s.bosses||0)+' · Najlepsze combo: '+(s.bestCombo||0)+'\nOsiągnięcia: '+(p.ach.join(', ')||'brak')+'\nZnajomi: '+(p.friends.join(', ')||'brak');$('#info').scrollIntoView({block:'nearest'})}catch(e){$('#err').textContent=e.message}}
+$('#startEvent').onclick=()=>act({do:'event',mult:+$('#mult').value,hours:+$('#hours').value});
+$('#stopEvent').onclick=()=>act({do:'event',mult:0,hours:0});
+$('#giftAll').onclick=()=>{const n=prompt('Ile łusek dać KAŻDEMU kontu?','500');if(n&&confirm('Na pewno '+n+' łusek dla wszystkich?'))act({do:'giftAll',amount:+n})};
+$('#reg').onclick=()=>act({do:'registration'});
+$('#clearDaily').onclick=()=>{if(confirm('Wyczyścić dzisiejsze wyniki?'))act({do:'clearDaily'})};
+$('#export').onclick=async()=>{try{const d=await api('export');const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='carpageddon-kopia-'+d.at.slice(0,10)+'.json';a.click()}catch(e){$('#err').textContent=e.message}};
 $('#login').onsubmit=e=>{e.preventDefault();key=$('#pw').value;load().then(()=>setInterval(()=>load().catch(()=>{}),15000)).catch(x=>$('#err').textContent=x.message)};
 $('#saveNews').onclick=()=>act({do:'news',news:$('#news').value});
 $('#addLink').onclick=()=>linkRow();

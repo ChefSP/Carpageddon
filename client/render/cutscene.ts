@@ -1,6 +1,6 @@
 // Finał: karpie wracają do wanny, na stole pierogi, świeci pierwsza gwiazdka. Wigilia uratowana.
 import * as THREE from 'three';
-import { makeCarp, makeBike } from './models';
+import { makeCarp, makeBike, type Look } from './models';
 import { box, ball, cyl, cone, torus, cached, mesh, glowMat, type Part } from './build';
 import type { EnemyType } from '../../shared/data';
 
@@ -22,7 +22,7 @@ export class Cutscene {
   hold(seconds:number){ this.voiceLeft=seconds?seconds+.3:0; }
   private carps:{root:THREE.Group;tail:THREE.Object3D;from:THREE.Vector3;to:THREE.Vector3;at:number;s:number}[]=[];
   private drops:{o:THREE.Mesh;v:THREE.Vector3;life:number}[]=[]; private people:THREE.Group[]=[]; private star:THREE.Group; private snow:THREE.Points; private boss:THREE.Group; private dropMat=new THREE.MeshBasicMaterial({color:0x9fe8ff}); private dropGeo=new THREE.SphereGeometry(.07,6,4);
-  constructor(bikeKind:number,color:number){
+  constructor(bikeKind:number,look:Look){
     const S=this.scene; S.background=new THREE.Color(0x140e1c);
     S.add(new THREE.HemisphereLight(0xfff0e0,0x3a2030,1.5)); const d=new THREE.DirectionalLight(0xffd8a0,1.6); d.position.set(-3,6,-5); S.add(d);
     const room:Part[]=[box(0x7a5034,[0,-.1,0],[18,.2,11]),box(0x8c2f36,[0,4,4.6],[18,8,.2]),box(0xc9a060,[0,.3,4.45],[18,.6,.1]),box(0x2a4a70,[0,.02,-.6],[7,.02,4]),
@@ -46,7 +46,7 @@ export class Cutscene {
     // domownicy i motocyklista ze swoją maszyną
     [[-4.4,1.6,0x2a6a4a,0x8a8a8a],[-2.9,1.7,0x8a3a6a,0x5a3018],[-1.5,1.3,0x3a5a9a,0xd8a030]].forEach(([x,z,c,h])=>{ const p=person(c,h); p.position.set(x,0,z); S.add(p); this.people.push(p); });
     const hero=person(0x24242c,0xd82020); hero.position.set(1,0,1.2); S.add(hero); this.people.push(hero);
-    const bike=makeBike(bikeKind,color); bike.root.position.set(.2,0,3.2); bike.root.rotation.y=Math.PI/2; bike.root.scale.setScalar(.75); S.add(bike.root);
+    const bike=makeBike(bikeKind,look); bike.root.position.set(.2,0,3.2); bike.root.rotation.y=Math.PI/2; bike.root.scale.setScalar(.75); S.add(bike.root);
     const types:EnemyType[]=['zwykly','ninja','zwykly','samobojca','karpik','snajper','zloty','ninja','zwykly','dzwigar'];
     types.forEach((type,i)=>{ const f=makeCarp(type), big=type==='dzwigar'; const s=big?.3:.55; f.root.scale.setScalar(s);
       const from=V(i%2?9:-1,big?6:2+((i*7)%4),-3+((i*5)%6)), to=V(2+((i*13)%25)/10,big?1.5:1.15,-.6+((i*7)%12)/10);

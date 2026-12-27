@@ -25,6 +25,10 @@ export function guideHtml():string{
     <li>Szarża chroni przed przeszkodami na drodze i taranuje.</li>
     <li>Gdy padniesz w co-opie, kolega stojący obok Cię podniesie.</li></ul>
   <h4>Czapki i skórki</h4><p>Odblokowują je osiągnięcia i poziomy odrodzenia. Wybierasz je w GARAGE, niczego nie wzmacniają.</p>
+  <h4>Klątwy</h4><p>Dobrowolne utrudnienia przed startem (w co-opie wybiera gospodarz). Każda dodaje procent do łusek z gry. W wyzwaniu dnia ich nie ma.</p>
+  <h4>Mistrz dnia</h4><p>Kto wygra wyzwanie dnia, przez następny dzień jeździ z koroną i dostaje 500 łusek.</p>
+  <h4>Znajomi i co-op</h4><ul class="log"><li>Znajomych dodajesz po nicku (oboje musicie mieć konto). Widzisz, kto gra, i możesz dołączyć.</li>
+    <li>Emotki: klawisze 7, 8, 9, 0 albo przyciski z boku.</li><li>Pokaż cel: klawisz V, środkowy przycisk myszy albo 🎯 na telefonie.</li></ul>
   <h4 id="appinfo">Gra jako aplikacja</h4><ul class="log">
     <li><b>Android (Chrome):</b> menu ⋮ → „Zainstaluj aplikację” albo „Dodaj do ekranu głównego”.</li>
     <li><b>iPhone (Safari):</b> przycisk Udostępnij → „Do ekranu początkowego”.</li>

@@ -40,6 +40,14 @@ Klawisz `` ` `` (pod Esc): BOG, AMMO, FALA, BOSS1–4, LVL1–7, ZLOTY, HP10, KA
 - **Poradnik:** przycisk w menu głównym (`client/ui/guide.ts`).
 - **Powrót do pokoju:** po zerwaniu sieci serwer trzyma Twoje miejsce przez 3 minuty.
 
+## Nowości 1.6
+- **Znajomi:** zakładka w menu, tylko dla kont.
+- **Klątwy:** przed startem (w co-opie wybiera gospodarz), więcej łusek; w wyzwaniu dnia wyłączone. Wartości: `shared/data.ts` → `CURSES`.
+- **Mistrz dnia:** zwycięzca wczorajszego wyzwania dostaje koronę i 500 łusek.
+- **Co-op:** emotki (7, 8, 9, 0 / przyciski) i pokazywanie celu (V / środkowy przycisk / 🎯).
+- **Napisy końcowe:** po finale i pod przyciskiem „Twórcy”; treść w `shared/credits.ts`.
+- **Panel:** wydarzenie z mnożnikiem łusek, łuski dla wszystkich, wiadomość i szczegóły gracza, wylogowanie, zamykanie pokoju, wyłączanie rejestracji, kopia danych bez haseł.
+
 ## Aplikacja i ikona
 - Android (Chrome): menu ⋮ → „Zainstaluj aplikację” albo przycisk w grze.
 - iPhone (Safari): Udostępnij → „Do ekranu początkowego”.

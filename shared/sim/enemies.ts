@@ -1,6 +1,6 @@
 import { ENEMIES, VEHICLES, ROAD_HALF, type EnemyType } from '../data';
 import type { Enemy, Player } from '../types';
-import { World, clamp, rand, pick, emit, nearestPlayer, spawnEnemy, hurtPlayer, damageEnemy, explode, perkCount } from './core';
+import { World, clamp, rand, pick, emit, nearestPlayer, spawnEnemy, hurtPlayer, damageEnemy, explode, perkCount, cursed } from './core';
 
 const G=24;
 export function spit(w:World,x:number,y:number,z:number,p:{x:number,y:number,z:number},speed:number,dmg:number,kind='spit',spread=0){
@@ -33,7 +33,7 @@ export function stepEnemies(w:World,dt:number){
     e.t+=dt; e.cd-=dt; e.flash=Math.max(0,e.flash-dt);
     const p=nearestPlayer(w,e.x,e.z);
     const ground=d.r*.6;
-    const spd=d.speed*Math.min(1.35,1+(s.difficulty-1)*.25);
+    const spd=d.speed*Math.min(1.35,1+(s.difficulty-1)*.25)*(cursed(w,'wscieklosc')?1.3:1);
     let gravity=true;
     const toward=(tx:number,tz:number,v:number,k=4)=>{ const dx=tx-e.x,dz=tz-e.z,l=Math.hypot(dx,dz)||1, m=Math.min(v,l*3); const a=1-Math.exp(-dt*k); e.vx+=(dx/l*m-e.vx)*a; e.vz+=(dz/l*m-e.vz)*a; };
     const hover=(h:number)=>{ gravity=false; e.vy+=((h-e.y)*5-e.vy*3)*dt; };

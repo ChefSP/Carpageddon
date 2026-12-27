@@ -121,6 +121,7 @@ export interface Stats { kills:number; vehicles:number; bosses:number; bestCombo
 export interface Cosmetic { id:string; name:string; ach?:string; rebirth?:number; }
 export const HATS:Cosmetic[]=[
   {id:'auto',name:'Świąteczna (domyślna)'},
+  {id:'brak',name:'Sam kask'},
   {id:'kask',name:'Kask Dziadka',ach:'k500'},
   {id:'wedkarz',name:'Kapelusz Wędkarza',ach:'bus'},
   {id:'kucharz',name:'Czapka Kucharza',ach:'gold'},
@@ -136,3 +137,15 @@ export const SKINS:Skin[]=[
   {id:'neon',name:'Neon',color:0x16161f,glow:0x30ffe0,rebirth:1},
   {id:'chrom',name:'Chrom',color:0xdfe6f0,metal:true,rebirth:2},
 ];
+
+export const TONES=[0xe8b894,0xf6d3b8,0xc98f66,0x9a6540,0x5e3b26];
+/** Klątwy: dobrowolne utrudnienia za więcej łusek. */
+export const CURSES=[
+  {id:'mgla',name:'Mgła',desc:'Widać tylko kawałek drogi.',bonus:.25},
+  {id:'glod',name:'Bez pierogów',desc:'Pierogi nie wypadają, w przerwach nie odzyskujesz zdrowia.',bonus:.4},
+  {id:'slisko',name:'Śliska droga',desc:'Motocykl reaguje z opóźnieniem.',bonus:.2},
+  {id:'wscieklosc',name:'Wściekłe karpie',desc:'Karpie są o 30% szybsze.',bonus:.3},
+];
+export const curseBonus=(ids:string[])=>CURSES.reduce((n,c)=>n+(ids.includes(c.id)?c.bonus:0),0);
+export const cleanCurses=(x:unknown)=>CURSES.filter(c=>Array.isArray(x)&&x.includes(c.id)).map(c=>c.id);
+export const EMOTES=['👍','😂','🆘','🙏','🎉','🐟'];

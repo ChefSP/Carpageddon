@@ -10,7 +10,8 @@ const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 const decode=(s:string)=>{ try{ return decodeURIComponent(s); }catch{ return s; } };
 const ONLINE_MS=150_000;
 
-export interface Live { rooms:()=>{code:string;players:string[];playing:boolean;isPublic:boolean}[]; }
+export interface Live { rooms:()=>{code:string;players:string[];playing:boolean;isPublic:boolean}[]; roomOf:(userKey:string)=>{code:string;playing:boolean;full:boolean}|null; closeRoom:(code:string)=>void; }
+const CHAMP_REWARD=500;
 
 export function makeApi(store:Store, live:Live){
   const active=new Map<string,{at:number;nick?:string}>(); // kto ma teraz otwartą grę
@@ -23,21 +24,67 @@ export function makeApi(store:Store, live:Live){
   const body=(req:IncomingMessage)=>new Promise<any>((res,rej)=>{ let s=''; req.on('data',c=>{ s+=c; if(s.length>60_000){ rej(new Error('Za duże dane')); req.destroy(); } }); req.on('end',()=>{ try{ const o=JSON.parse(s||'{}'); res(o&&typeof o==='object'?o:{}); }catch{ rej(new Error('Zły format')); } }); req.on('error',rej); });
   const userOf=(req:IncomingMessage):User|undefined=>{ const t=(req.headers.authorization||'').replace(/^Bearer /,''); if(!t) return; const h=sha(t); for(const u of store.users.values()) if(u.tokens.includes(h)&&!u.banned) return u; };
   const cleanSave=(s:any)=>s&&typeof s==='object'&&!Array.isArray(s)&&JSON.stringify(s).length<30_000?{...s,settings:undefined}:null;
-  const takeGift=async(u:User)=>{ const g=u.gift||0; if(g){ u.gift=0; await store.saveUser(u); } return g; };
-  const session=async(u:User)=>{ const token=randomBytes(24).toString('hex'); u.tokens=[...u.tokens,sha(token)].slice(-5); u.seen=Date.now(); await store.saveUser(u); return {token,nick:u.nick,save:u.save,rev:u.rev,gift:await takeGift(u)}; };
+  const takeGift=async(u:User)=>{ const gift=u.gift||0, msg=u.msg||''; if(gift||msg){ u.gift=0; u.msg=''; await store.saveUser(u); } return {gift,msg}; };
+  const session=async(u:User)=>{ const token=randomBytes(24).toString('hex'); u.tokens=[...u.tokens,sha(token)].slice(-5); u.seen=Date.now(); await store.saveUser(u); return {token,nick:u.nick,save:u.save,rev:u.rev,...await takeGift(u)}; };
   const setPassword=async(u:User,pass:string)=>{ u.salt=randomBytes(16).toString('hex'); u.hash=(await kdf(pass,u.salt,32)).toString('hex'); u.tokens=[]; };
   const isOwner=(req:IncomingMessage)=>{ const set=process.env.OWNER_PASSWORD; if(!set) return false; return timingSafeEqual(Buffer.from(sha(decode(String(req.headers['x-owner-key']||'')))),Buffer.from(sha(set))); };
   const cleanLinks=(l:any)=>(Array.isArray(l)?l:[]).slice(0,12).map((x:any)=>({label:String(x?.label||'').trim().slice(0,30),url:String(x?.url||'').trim().slice(0,200)})).filter(x=>x.label&&/^https?:\/\/[^\s"'<>]+$/i.test(x.url));
 
-  interface Daily { day:string; list:{key:string;name:string;score:number;kills:number;wave:number}[]; last?:{name:string;score:number}[]; }
-  const daily=():Daily=>{ const day=dayKey(), d:Daily|undefined=store.kv.daily; if(d?.day===day) return d; return {day,list:[],last:d?.list.slice(0,3).map(({name,score})=>({name,score}))}; };
-  const publicDaily=(d:Daily)=>({day:d.day,list:d.list.slice(0,20).map(({key,...x})=>x),last:d.last||[]});
+  interface Daily { day:string; list:{key:string;name:string;score:number;kills:number;wave:number}[]; last?:{name:string;score:number}[]; champ?:{key:string;name:string}|null; }
+  const yesterday=(day:string)=>new Date(Date.parse(day+'T12:00:00Z')-864e5).toISOString().slice(0,10);
+  const note=(u:User,msg:string)=>{ u.msg=(u.msg?u.msg+' ':'')+msg; };
+  /** Dzisiejsza tablica. Pierwsze wywołanie po północy zamyka wczorajszą i koronuje zwycięzcę. */
+  const daily=():Daily=>{
+    const day=dayKey(), d:Daily|undefined=store.kv.daily; if(d?.day===day) return d;
+    const top=d&&d.day===yesterday(day)?d.list[0]:undefined, u=top&&store.users.get(top.key);
+    const next:Daily={day,list:[],last:d?.list.slice(0,3).map(({name,score})=>({name,score})),champ:u?{key:u.key,name:u.nick}:null};
+    const log=(e:Error)=>console.error('Mistrz dnia:',e.message);
+    store.setKV('daily',next).catch(log);
+    if(u){ u.gift=(u.gift||0)+CHAMP_REWARD; note(u,`👑 Wygrałeś wczorajsze wyzwanie! Korona na dziś i ${CHAMP_REWARD} łusek.`); store.saveUser(u).catch(log); }
+    return next;
+  };
+  const publicDaily=(d:Daily)=>({day:d.day,list:d.list.slice(0,20).map(({key,...x})=>x),last:d.last||[],champ:d.champ?.name||''});
+  const bonus=()=>{ const e=store.kv.event; return e&&e.until>Date.now()?{mult:e.mult,until:e.until}:null; };
+  const userByToken=(t:string)=>{ if(!t) return; const h=sha(t); for(const u of store.users.values()) if(u.tokens.includes(h)&&!u.banned) return u; };
+
+  /* ---------- znajomi ---------- */
+  const friendsOf=(u:User)=>(u.friends||[]).flatMap(k=>{ const f=store.users.get(k); return f&&f.friends?.includes(u.key)?[f]:[]; });
+  const friendList=(u:User)=>{ const d=daily(); return {
+    friends:friendsOf(u).map(f=>({nick:f.nick,online:active.has(f.key)||!!live.roomOf(f.key),room:live.roomOf(f.key),today:d.list.find(x=>x.key===f.key)?.score||0}))
+      .sort((a,b)=>Number(!!b.room)-Number(!!a.room)||Number(b.online)-Number(a.online)||a.nick.localeCompare(b.nick,'pl')),
+    requests:(u.requests||[]).flatMap(k=>store.users.get(k)?.nick??[]) }; };
+  const without=(l:string[]|undefined,k:string)=>(l||[]).filter(x=>x!==k);
+  async function befriend(a:User,b:User){
+    a.friends=[...without(a.friends,b.key),b.key]; b.friends=[...without(b.friends,a.key),a.key];
+    a.requests=without(a.requests,b.key); b.requests=without(b.requests,a.key);
+    await store.saveUser(a); await store.saveUser(b);
+  }
+  async function friendAction(u:User,what:string,nick:string):Promise<[number,unknown]>{
+    const t=store.users.get(nick.trim().toLocaleLowerCase('pl'));
+    if(!t||t.banned) return [404,{error:'Nie ma gracza o takim nicku.'}];
+    if(t.key===u.key) return [400,{error:'Sam siebie już masz.'}];
+    let info='';
+    if(what==='add'||what==='accept'){
+      if(u.friends?.includes(t.key)&&t.friends?.includes(u.key)) info='Już jesteście znajomymi.';
+      else if((u.friends?.length||0)>=50||(t.friends?.length||0)>=50) return [400,{error:'Lista znajomych jest pełna (50).'}];
+      else if(u.requests?.includes(t.key)){ await befriend(u,t); info=`${t.nick} to teraz Twój znajomy.`; }
+      else if(what==='add'){ if((t.requests?.length||0)>=50) return [400,{error:'Ten gracz ma za dużo zaproszeń.'}]; t.requests=[...without(t.requests,u.key),u.key]; await store.saveUser(t); info=`Zaproszenie wysłane do ${t.nick}.`; }
+    } else if(what==='decline'){ u.requests=without(u.requests,t.key); await store.saveUser(u); }
+    else if(what==='remove'){ u.friends=without(u.friends,t.key); t.friends=without(t.friends,u.key); await store.saveUser(u); await store.saveUser(t); }
+    else return [400,{error:'Nieznana akcja'}];
+    return [200,{...friendList(u),info}];
+  }
+  async function deleteAccount(key:string){
+    await store.deleteUser(key);
+    for(const o of store.users.values()) if(o.friends?.includes(key)||o.requests?.includes(key)){ o.friends=without(o.friends,key); o.requests=without(o.requests,key); await store.saveUser(o); }
+  }
 
   async function route(req:IncomingMessage,url:string):Promise<[number,unknown]>{
     const ip=String(req.headers['cf-connecting-ip']||req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();
-    if(url==='/api/public') return [200,{links:store.kv.links||[],news:store.kv.news||''}];
+    if(url==='/api/public') return [200,{links:store.kv.links||[],news:store.kv.news||'',champ:daily().champ?.name||'',bonus:bonus()}];
     if(url==='/api/daily'&&req.method==='GET') return [200,publicDaily(daily())];
-    if(url==='/api/me'){ const u=userOf(req); return u?[200,{nick:u.nick,save:u.save,rev:u.rev,gift:await takeGift(u)}]:[401,{error:'Zaloguj się ponownie.'}]; }
+    if(url==='/api/me'){ const u=userOf(req); return u?[200,{nick:u.nick,save:u.save,rev:u.rev,...await takeGift(u)}]:[401,{error:'Zaloguj się ponownie.'}]; }
+    if(url==='/api/friends'&&req.method==='GET'){ const u=userOf(req); return u?[200,friendList(u)]:[401,{error:'Zaloguj się ponownie.'}]; }
     if(url.startsWith('/api/owner/')){
       if(!process.env.OWNER_PASSWORD) return [404,{error:'Panel wyłączony: ustaw zmienną OWNER_PASSWORD na serwerze.'}];
       if((hits.get('owner:'+ip)?.n||0)>10) return [429,{error:'Za dużo prób. Poczekaj 10 minut.'}];
@@ -45,17 +92,27 @@ export function makeApi(store:Store, live:Live){
       if(url==='/api/owner/overview'){
         const now=Date.now(), list=[...store.users.values()];
         return [200,{db:store.kind, accounts:list.length, online:active.size, onlineNames:[...active.values()].map(a=>a.nick||'gość'), day:list.filter(u=>now-u.seen<864e5).length, week:list.filter(u=>now-u.seen<7*864e5).length,
-          ...counters, rooms:live.rooms(), links:store.kv.links||[], news:store.kv.news||'', scores:(store.kv.scores||[]).slice(0,50),
+          ...counters, rooms:live.rooms(), links:store.kv.links||[], news:store.kv.news||'', bonus:bonus(), regOff:!!store.kv.regOff, champ:daily().champ?.name||'', daily:daily().list.slice(0,20).map(x=>({name:x.name,score:x.score})), scores:(store.kv.scores||[]).slice(0,50),
           users:list.sort((a,b)=>b.seen-a.seen).slice(0,500).map(u=>({key:u.key,nick:u.nick,created:u.created,seen:u.seen,banned:!!u.banned,scales:Math.max(0,(u.save?.scales||0)+(u.gift||0)),kills:u.save?.stats?.kills||0,games:u.save?.stats?.games||0}))}];
       }
+      if(url==='/api/owner/export') return [200,{at:new Date().toISOString(),kv:store.kv,users:[...store.users.values()].map(({salt,hash,tokens,...u})=>u)}];
+      if(url.startsWith('/api/owner/player/')){ const u=store.users.get(url.slice('/api/owner/player/'.length)); if(!u) return [404,{error:'Nie ma takiego konta.'}]; const s:any=u.save||{};
+        return [200,{nick:u.nick,level:(s.level||0)+1,rebirth:s.rebirth||0,scales:s.scales||0,bikes:(s.bikes||[0]).length,weapons:(s.weapons||[0,1]).length,stats:s.stats||{},ach:s.ach||[],friends:friendsOf(u).map(f=>f.nick)}]; }
       if(req.method!=='POST') return [405,{error:'POST'}];
       const b=await body(req), u=store.users.get(String(b.key||''));
       switch(b.do){
         case 'links': await store.setKV('links',cleanLinks(b.links)); break;
         case 'news': await store.setKV('news',String(b.news||'').slice(0,200)); break;
-        case 'clearScores': await store.setKV('scores',[]); await store.setKV('daily',{day:dayKey(),list:[]}); break;
+        case 'clearScores': await store.setKV('scores',[]); break;
+        case 'clearDaily': await store.setKV('daily',{...daily(),list:[]}); break;
+        case 'event': { const mult=Math.floor(Number(b.mult)||0), hours=Math.max(0,Math.min(720,Number(b.hours)||0)); await store.setKV('event',mult>1&&hours>0?{mult:Math.min(5,mult),until:Date.now()+hours*36e5}:null); break; }
+        case 'registration': await store.setKV('regOff',!store.kv.regOff); break;
+        case 'giftAll': { const n=Math.max(-1e6,Math.min(1e6,Math.floor(Number(b.amount)||0))); if(!n) return [400,{error:'Podaj liczbę.'}]; for(const x of store.users.values()){ x.gift=(x.gift||0)+n; await store.saveUser(x); } break; }
+        case 'message': { const text=String(b.text||'').trim().slice(0,200); if(!u||!text) return [400,{error:'Pusta wiadomość.'}]; note(u,'✉ Właściciel: '+text); await store.saveUser(u); break; }
+        case 'logoutUser': if(u){ u.tokens=[]; await store.saveUser(u); } break;
+        case 'closeRoom': live.closeRoom(String(b.code||'')); break;
         case 'delScore': await store.setKV('scores',(store.kv.scores||[]).filter((_:unknown,i:number)=>i!==b.index)); break;
-        case 'delete': if(u) await store.deleteUser(u.key); break;
+        case 'delete': if(u) await deleteAccount(u.key); break;
         case 'ban': if(u){ u.banned=!u.banned; if(u.banned) u.tokens=[]; await store.saveUser(u); } break;
         case 'password': if(!u||String(b.password||'').length<6) return [400,{error:'Hasło: minimum 6 znaków.'}]; await setPassword(u,String(b.password)); await store.saveUser(u); break;
         case 'scales': if(u){ u.gift=(u.gift||0)+Math.max(-1e6,Math.min(1e6,Math.floor(Number(b.amount)||0))); await store.saveUser(u); } break;
@@ -72,9 +129,10 @@ export function makeApi(store:Store, live:Live){
       if(active.size<5000) active.set(cid,{at:Date.now(),nick:u?.nick});
       if(u&&Date.now()-u.seen>600_000){ u.seen=Date.now(); await store.saveUser(u); } // rzadko, żeby nie budzić bazy
       if(b.type==='visit'){ counters.visits++; dirty=true; } if(b.type==='game'){ counters.games++; dirty=true; }
-      return [200,{ok:true}];
+      return [200,{ok:true,req:u?.requests?.length||0}];
     }
     if(url==='/api/register'){
+      if(store.kv.regOff) return [403,{error:'Rejestracja jest chwilowo wyłączona.'}];
       const nick=String(b.nick||'').trim(), pass=String(b.password||''), key=nick.toLocaleLowerCase('pl');
       if(!/^[\p{L}\p{N} _-]{3,14}$/u.test(nick)) return [400,{error:'Nick: 3–14 liter, cyfr, spacji, _ lub -.'}];
       if(pass.length<6||pass.length>100) return [400,{error:'Hasło: od 6 do 100 znaków.'}];
@@ -92,6 +150,7 @@ export function makeApi(store:Store, live:Live){
       return [200,await session(u)];
     }
     const u=userOf(req); if(!u) return [401,{error:'Zaloguj się ponownie.'}];
+    if(url==='/api/friends'){ if(limited('fr:'+u.key,120)) return [429,{error:'Za dużo prób. Poczekaj chwilę.'}]; return friendAction(u,String(b.do),String(b.nick||'').slice(0,20)); }
     if(url==='/api/logout'){ const h=sha((req.headers.authorization||'').replace(/^Bearer /,'')); u.tokens=u.tokens.filter(t=>t!==h); await store.saveUser(u); return [200,{ok:true}]; }
     if(url==='/api/daily'){
       const d=daily(), n=(v:unknown,max:number)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));
@@ -105,13 +164,14 @@ export function makeApi(store:Store, live:Live){
       // konflikt tylko, gdy od naszej ostatniej wersji pisało inne urządzenie
       if(b.rev!==u.rev&&(!did||u.did!==did)) return [409,{save:u.save,rev:u.rev}];
       const s=cleanSave(b.save); if(!s) return [400,{error:'Zły zapis'}];
-      u.save=s; u.rev++; u.did=did; u.seen=Date.now(); await store.saveUser(u); return [200,{rev:u.rev,gift:await takeGift(u)}];
+      u.save=s; u.rev++; u.did=did; u.seen=Date.now(); await store.saveUser(u); return [200,{rev:u.rev,...await takeGift(u)}];
     }
     return [404,{error:'Nie ma'}];
   }
-  return async(req:IncomingMessage,res:ServerResponse,url:string)=>{
+  const handler=async(req:IncomingMessage,res:ServerResponse,url:string)=>{
     let out:[number,unknown];
     try{ out=await route(req,url); }catch(e){ console.error('API',url,(e as Error).message); out=[500,{error:'Błąd serwera. Spróbuj za chwilę.'}]; }
     res.writeHead(out[0],{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(JSON.stringify(out[1]));
   };
+  return Object.assign(handler,{ userByToken, championKey:()=>daily().champ?.key||'' });
 }
