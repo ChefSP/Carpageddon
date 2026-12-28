@@ -27,8 +27,15 @@ export function makeApi(store:Store, live:Live){
   const limited=(key:string,max:number)=>{ const now=Date.now(); let h=hits.get(key); if(!h||now-h.t>600_000) hits.set(key,h={n:0,t:now}); return ++h.n>max; };
   setInterval(()=>{ const now=Date.now(); for(const [k,v] of active) if(now-v.at>ONLINE_MS) active.delete(k); for(const [k,v] of hits) if(now-v.t>600_000) hits.delete(k); },60_000).unref();
   let counters={visits:0,games:0,...store.kv.counters}, dirty=false;
-  setInterval(()=>{ if(dirty){ dirty=false; store.setKV('counters',counters).catch(e=>console.error(e.message)); } },60_000).unref();
+  setInterval(()=>{ if(dirty){ dirty=false; store.setKV('counters',counters).catch(e=>console.error(e.message)); store.setKV('days',days).catch(e=>console.error(e.message)); } },60_000).unref();
 
+  const days:Record<string,{visits:number;games:number;reg:number}>=store.kv.days||{};
+  const count=(k:'visits'|'games'|'reg')=>{ const d=dayKey(); (days[d]||={visits:0,games:0,reg:0})[k]++; for(const old of Object.keys(days).sort().slice(0,-30)) delete days[old]; dirty=true; };
+  /* ile godzin w tym miesiącu serwer nie spał (darmowy hosting ma limit) */
+  const started=Date.now(); let ticked=started;
+  const tick=()=>{ const now=Date.now(), month=new Date(now).toISOString().slice(0,7), h=store.kv.hours?.month===month?store.kv.hours:{month,ms:0,since:ticked}; const next={...h,ms:h.ms+now-ticked}; ticked=now; return store.setKV('hours',next).catch(e=>console.error(e.message)); };
+  setInterval(tick,600_000).unref();
+  process.once('SIGTERM',()=>{ Promise.all([tick(),store.setKV('days',days),store.setKV('counters',counters)]).finally(()=>process.exit(0)); setTimeout(()=>process.exit(0),4000); });
   const body=(req:IncomingMessage)=>new Promise<any>((res,rej)=>{ let s=''; req.on('data',c=>{ s+=c; if(s.length>60_000){ rej(new Error('Za duże dane')); req.destroy(); } }); req.on('end',()=>{ try{ const o=JSON.parse(s||'{}'); res(o&&typeof o==='object'?o:{}); }catch{ rej(new Error('Zły format')); } }); req.on('error',rej); });
   const userOf=(req:IncomingMessage):User|undefined=>{ const t=(req.headers.authorization||'').replace(/^Bearer /,''); if(!t) return; const h=sha(t); for(const u of store.users.values()) if(u.tokens.includes(h)&&!u.banned) return u; };
   const cleanSave=(s:any)=>s&&typeof s==='object'&&!Array.isArray(s)&&JSON.stringify(s).length<30_000?{...s,settings:undefined}:null;
@@ -132,7 +139,7 @@ export function makeApi(store:Store, live:Live){
         const now=Date.now(), list=[...store.users.values()];
         return [200,{db:store.kind, accounts:list.length, online:active.size, onlineNames:[...active.values()].map(a=>a.nick||'gość'), day:list.filter(u=>now-u.seen<864e5).length, week:list.filter(u=>now-u.seen<7*864e5).length,
           ...counters, rooms:live.rooms(), links:store.kv.links||[], news:store.kv.news||'', bonus:bonus(), regOff:!!store.kv.regOff, champ:daily().champ?.name||'', daily:daily().list.slice(0,20).map(x=>({name:x.name,score:x.score})), scores:(store.kv.scores||[]).slice(0,50),
-          feedback:store.kv.feedback||[],
+          feedback:store.kv.feedback||[], days, uptime:Date.now()-started, hours:{ms:(store.kv.hours?.month===new Date().toISOString().slice(0,7)?store.kv.hours.ms:0)+Date.now()-ticked,since:store.kv.hours?.since||started}, memory:Math.round(process.memoryUsage().rss/1048576),
           users:list.sort((a,b)=>b.seen-a.seen).slice(0,500).map(u=>({key:u.key,nick:u.nick,created:u.created,seen:u.seen,banned:!!u.banned,scales:Math.max(0,(u.save?.scales||0)+(u.gift||0)),kills:u.save?.stats?.kills||0,games:u.save?.stats?.games||0}))}];
       }
       if(url==='/api/owner/export') { const {vapid:_,...kv}=store.kv; return [200,{at:new Date().toISOString(),kv,users:[...store.users.values()].map(({salt,hash,tokens,push,...u})=>u)}]; }
@@ -143,6 +150,7 @@ export function makeApi(store:Store, live:Live){
       switch(b.do){
         case 'links': await store.setKV('links',cleanLinks(b.links)); break;
         case 'news': await store.setKV('news',String(b.news||'').slice(0,200)); { const n=String(store.kv.news||''); if(n) for(const x of store.users.values()) push(x,n); } break;
+        case 'messageAll': { const text=String(b.text||'').trim().slice(0,200); if(!text) return [400,{error:'Pusta wiadomość.'}]; for(const x of store.users.values()){ x.msg=(x.msg?x.msg+' ':'')+'✉ Właściciel: '+text; await store.saveUser(x); push(x,'Właściciel: '+text); } break; }
         case 'delFeedback': await store.setKV('feedback',(store.kv.feedback||[]).filter((x:any)=>x.id!==b.id)); break;
         case 'clearScores': await store.setKV('scores',[]); break;
         case 'clearDaily': await store.setKV('daily',{...daily(),list:[]}); break;
@@ -177,7 +185,7 @@ export function makeApi(store:Store, live:Live){
       if(u) active.delete('g:'+String(b.cid||ip).slice(0,40));
       if(active.size<5000) active.set(cid,{at:Date.now(),nick:u?.nick});
       if(u&&Date.now()-u.seen>600_000){ u.seen=Date.now(); await store.saveUser(u); } // rzadko, żeby nie budzić bazy
-      if(b.type==='visit'){ counters.visits++; dirty=true; } if(b.type==='game'){ counters.games++; dirty=true; }
+      if(b.type==='visit'){ counters.visits++; count('visits'); } if(b.type==='game'){ counters.games++; count('games'); }
       return [200,{ok:true,req:u?.requests?.length||0}];
     }
     if(url==='/api/register'){
@@ -188,7 +196,7 @@ export function makeApi(store:Store, live:Live){
       if(store.users.has(key)) return [409,{error:'Ten nick jest zajęty.'}];
       if(limited('reg:'+ip,8)||store.users.size>=20000) return [429,{error:'Za dużo rejestracji. Spróbuj później.'}];
       const u:User={key,nick,salt:'',hash:'',tokens:[],created:Date.now(),seen:Date.now(),save:cleanSave(b.save),rev:1};
-      store.users.set(key,u); await setPassword(u,pass); return [200,await session(u)];
+      store.users.set(key,u); count('reg'); await setPassword(u,pass); return [200,await session(u)];
     }
     if(url==='/api/login'){
       const key=String(b.nick||'').trim().toLocaleLowerCase('pl'), u=store.users.get(key);
@@ -199,6 +207,20 @@ export function makeApi(store:Store, live:Live){
       return [200,await session(u)];
     }
     const u=userOf(req); if(!u) return [401,{error:'Zaloguj się ponownie.'}];
+    if(url==='/api/account'){
+      if(limited('acc:'+u.key,15)) return [429,{error:'Za dużo prób. Poczekaj 10 minut.'}];
+      const right=async(p:unknown)=>timingSafeEqual(await kdf(String(p||'').slice(0,100),u.salt,32),Buffer.from(u.hash,'hex'));
+      const fresh=async(info:string)=>{ const token=randomBytes(24).toString('hex'); u.tokens=[sha(token)]; await store.saveUser(u); return [200,{token,info}] as [number,unknown]; };
+      if(b.do==='logoutOthers') return fresh('Inne urządzenia zostały wylogowane.');
+      if(b.do==='password'){
+        const pass=String(b.password||'');
+        if(!await right(b.old)) return [403,{error:'Obecne hasło się nie zgadza.'}];
+        if(pass.length<6||pass.length>100) return [400,{error:'Hasło: od 6 do 100 znaków.'}];
+        await setPassword(u,pass); return fresh('Hasło zmienione.');
+      }
+      if(b.do==='delete'){ if(!await right(b.password)) return [403,{error:'Hasło się nie zgadza.'}]; await deleteAccount(u.key); return [200,{deleted:true}]; }
+      return [400,{error:'Nieznana akcja'}];
+    }
     if(url==='/api/friends'){ if(limited('fr:'+u.key,120)) return [429,{error:'Za dużo prób. Poczekaj chwilę.'}]; return friendAction(u,String(b.do),String(b.nick||'').slice(0,20)); }
     if(url==='/api/push'){ if(limited('push:'+u.key,60)) return [429,{error:'Za dużo prób. Poczekaj chwilę.'}]; return pushAction(u,b); }
     if(url==='/api/logout'){ const h=sha((req.headers.authorization||'').replace(/^Bearer /,'')); u.tokens=u.tokens.filter(t=>t!==h); await store.saveUser(u); return [200,{ok:true}]; }

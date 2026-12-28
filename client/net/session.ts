@@ -1,6 +1,7 @@
 import { createWorld, addPlayer, setRebirth, setCurses, type World } from '../../shared/sim/core';
 import { step, choosePerk } from '../../shared/sim/step';
 import { dayLevel, daySeed } from '../../shared/daily';
+import { idleFor } from '../ui/idle';
 import { moveBike } from '../../shared/sim/player';
 import { emptyInput, type Input, type State, type Ev, type Loadout, type Mode, type C2S, type S2C, type Player } from '../../shared/types';
 
@@ -29,6 +30,8 @@ export class LocalSession implements Session {
 }
 
 export class Connection {
+  /** Zamyka po cichu (bez komunikatu o zerwaniu i bez ponownego łączenia). */
+  drop(){ const ws=this.ws; this.ws=undefined; ws?.close(); }
   ws?:WebSocket; token:()=>string|null=()=>null; on:(m:S2C)=>void=()=>{}; onClose:()=>void=()=>{};
   open():Promise<void>{
     if(this.ws?.readyState===WebSocket.OPEN) return Promise.resolve();
@@ -37,7 +40,7 @@ export class Connection {
       const timer=setTimeout(()=>{ ws.close(); rej(new Error('Serwer nie odpowiada. Jeśli spał, spróbuj za minutę.')); },15000);
       ws.onopen=()=>{ clearTimeout(timer); this.ws=ws; this.hello(); res();
         // podtrzymanie połączenia w poczekalni (hosting usypia bezczynne serwery)
-        const keep=setInterval(()=>ws.readyState===WebSocket.OPEN?this.send({t:'ping',at:performance.now()}):clearInterval(keep),25000); };
+        const keep=setInterval(()=>{ if(ws.readyState!==WebSocket.OPEN) clearInterval(keep); else if(!idleFor(10)) this.send({t:'ping',at:performance.now()}); },25000); };
       ws.onerror=()=>{ clearTimeout(timer); rej(new Error('Brak połączenia z serwerem. Odśwież stronę za chwilę.')); };
       ws.onmessage=e=>{ try{ this.on(JSON.parse(e.data)); }catch(err){ console.error(err); } };
       ws.onclose=()=>{ if(this.ws===ws){ this.ws=undefined; this.onClose(); } };

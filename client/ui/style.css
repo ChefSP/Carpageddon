@@ -218,3 +218,19 @@ a.mail{color:var(--acc);font-size:18px;word-break:break-all;user-select:text;-we
 /* własne logo studia: okrągły medal z zieloną poświatą */
 #logoanim .coin>img{object-fit:cover;border-radius:50%;box-shadow:0 0 0 4px #9dff1f,0 0 60px #6bff1f88}
 #logoanim:has(.coin>img) .rays{background:repeating-conic-gradient(#8dff1f1f 0 9deg,transparent 9deg 18deg)}
+
+/* udostępnianie i samouczek */
+#share{z-index:45}
+#share a.btn{display:inline-block;margin:6px;padding:10px 18px;border:2px solid var(--line);border-radius:6px;color:#fff;text-decoration:none;background:var(--panel)}
+#share a.btn.wa{background:#128c4a;border-color:#25d366}
+.sharetext{word-break:break-word;user-select:text;-webkit-user-select:text;opacity:.85}
+#tut{position:fixed;left:50%;top:24%;transform:translateX(-50%);z-index:15;background:#11131fe6;border:2px solid var(--acc);border-radius:10px;padding:8px 16px;text-align:center;width:min(440px,70vw);pointer-events:none}
+#tut.hidden{display:none}
+#tut.ok{border-color:#60ffb0;opacity:.6}
+#tut p{margin:4px 0 8px;font-size:18px}
+#tut button{pointer-events:auto;font-size:12px;padding:4px 10px}
+.tutglow{animation:tutglow .7s ease-in-out infinite alternate}
+@keyframes tutglow{from{box-shadow:0 0 0 0 #ffd23f}to{box-shadow:0 0 0 12px #ffd23f66}}
+/* samouczek nie zasłania nazwy lokacji: na komputerze na dole, na telefonie u samej góry */
+#tut{top:auto;bottom:16px}
+@media (pointer:coarse){#tut{top:8px;bottom:auto;width:min(340px,46vw)}#tut p{font-size:14px}}

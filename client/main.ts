@@ -8,8 +8,11 @@ import { AudioSys } from './audio/audio';
 import { LocalSession, NetSession, Connection, type Session } from './net/session';
 import { runCheat, CHEAT_HELP } from './ui/cheats';
 import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart, unlocked } from './ui/save';
+import { idle, idleFor } from './ui/idle';
+import { openShare } from './ui/share';
+import { startTutorial, tickTutorial, stopTutorial, resetTutorial } from './ui/tutorial';
 import { CREDITS, CONTACT } from '../shared/credits';
-import { startI18n, setLang, lang, LANGS } from './ui/i18n';
+import { startI18n, setLang, lang, LANGS, tr } from './ui/i18n';
 import { runIntro, showComic } from './ui/intro';
 import { openPhoto, inPhoto } from './ui/photo';
 import { enablePush, disablePush, pushOn } from './ui/push';
@@ -26,7 +29,7 @@ const save=loadSave(); if(firstRun&&isTouch) save.settings.quality='medium';
 const audio=new AudioSys(); audio.sfxVol=save.settings.sfx; audio.musicVol=save.settings.music; audio.lang=lang;
 const pickLang=(l:string)=>{ setLang(l); audio.lang=lang; };
 const conn=new Connection(); conn.token=()=>account.token;
-const account=new Account(save,()=>{ if(account.notice){ alertBox(account.notice,7000); account.notice=''; }
+const account=new Account(save,()=>{ takeFriendLink(); if(account.notice){ alertBox(account.notice,7000); account.notice=''; }
   if(!session&&!(screen!=='account'&&document.activeElement?.tagName==='INPUT')) render(); });
 let view:GameView;
 let session:Session|null=null;
@@ -143,12 +146,12 @@ async function loadFriends(action?:{do:string;nick:string}){
   if(screen==='lobby'&&!session) render();
   if(screen==='friends'&&!session&&(action||document.activeElement?.id!=='fnick')) render();
 }
-setInterval(()=>{ if(screen==='friends'&&!session&&!document.hidden) loadFriends(); },8000);
+setInterval(()=>{ if(screen==='friends'&&!session&&!idle()) loadFriends(); },8000);
 function friendsHtml(){
   if(!account.nick) return `<div class="screen">${header('ZNAJOMI')}<div class="body"><p class="big">Znajomi działają na kontach.</p><p>Załóż konto albo się zaloguj, żeby dodawać graczy po nicku.</p><div class="row"><button class="primary" data-go="account">👤 Konto</button></div></div></div>`;
   const F=friendsData;
   return `<div class="screen">${header('ZNAJOMI')}<div class="body"><p class="money">${esc(friendsMsg)}</p><p class="err">${esc(netError)}</p>
-    <div class="row"><input type="text" id="fnick" maxlength="14" placeholder="Nick kolegi"><button class="primary" data-act="friendadd">Zaproś</button></div>
+    <div class="row"><input type="text" id="fnick" maxlength="14" placeholder="Nick kolegi"><button class="primary" data-act="friendadd">Zaproś</button><button data-act="invitegame">📨 Zaproś przez WhatsApp lub link</button></div>
     ${F?.requests.length?`<h4>Zaproszenia</h4><table>${F.requests.map(n=>`<tr><td>${esc(n)}</td><td><button data-fr="accept" data-nick="${esc(n)}">✓ Przyjmij</button> <button data-fr="decline" data-nick="${esc(n)}">✕</button></td></tr>`).join('')}</table>`:''}
     <h4>Twoi znajomi</h4>${!F?'<p>Łączenie…</p>':!F.friends.length?'<p style="opacity:.7">Jeszcze nikogo. Wpisz nick kolegi (musi mieć konto).</p>':`<table><tr><th>Gracz</th><th>Teraz</th><th>Dzisiejsze wyzwanie</th><th></th></tr>${F.friends.map(f=>`<tr><td><i class="on-dot ${f.online?'on':''}"></i>${f.nick===account.champ?'👑 ':''}${esc(f.nick)}</td>
       <td>${f.room?`${f.room.playing?'gra':'w poczekalni'} ${f.room.full?'(pełny)':`<button data-act="friendjoin" data-code="${esc(f.room.code)}">Dołącz</button>`}`:f.online?'w menu':'offline'}</td><td class="money">${f.today||'—'}</td><td><button data-fr="remove" data-nick="${esc(f.nick)}">Usuń</button></td></tr>`).join('')}</table>`}</div></div>`;
@@ -161,6 +164,34 @@ async function invite(nick:string){
   try{ const r=await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+account.token},body:JSON.stringify({do:'invite',nick})}), j=await r.json(); alertBox(j.info||j.error); }
   catch{ alertBox('Brak połączenia z serwerem.'); }
 }
+/* ---------- chwalenie się i zaproszenia ---------- */
+const gameUrl=(query='')=>location.origin+location.pathname+query;
+function brag(){
+  const s=lastState, p=s?.players.find(p=>p.id===session?.you); if(!s||!p) return;
+  openShare('Pochwal się wynikiem',tr(s.mode==='daily'?`Mam ${p.score} punktów w wyzwaniu dnia Carpageddon! Przebij mnie:`:`Mam ${p.score} punktów w Carpageddonie! Przebij mnie:`),gameUrl());
+}
+let friendAsked=false;
+const friendLink=()=>gameUrl('?friend='+encodeURIComponent(account.nick||''));
+/** Wejście z linku „dodaj mnie do znajomych”; bez konta czeka do zalogowania. */
+function takeFriendLink(){
+  let nick=''; try{ nick=localStorage.getItem('carp.friend')||''; }catch{}
+  if(!nick||session) return;
+  if(!account.token){ if(!friendAsked){ friendAsked=true; alertBox(`Załóż konto, żeby dodać ${nick} do znajomych.`,4000); show('account'); } return; }
+  try{ localStorage.removeItem('carp.friend'); }catch{}
+  if(nick===account.nick||!confirm(`Dodać ${nick} do znajomych?`)) return;
+  show('friends'); loadFriends({do:'add',nick});
+}
+
+/* ---------- konto ---------- */
+function profileHtml(){
+  const s=save.stats, best=Math.max(0,...save.scores.map(x=>x.score));
+  const rows:[string,string|number][]=[['Lokacja',`${save.level+1}/7`],['Odrodzenia',save.rebirth],['Rozegrane gry',s.games],['Pokonane karpie',s.kills],['Pokonani bossowie',s.bosses],['Najlepszy wynik',best],['Najlepsze combo',`×${s.bestCombo}`],['Osiągnięcia',`${save.ach.length}/${ACHIEVEMENTS.length}`]];
+  return `<h4>Twój profil</h4><table>${rows.map(([n,v])=>`<tr><td>${n}</td><td class="money">${v}</td></tr>`).join('')}</table>`;
+}
+const accountManageHtml=()=>`<h4>Zmiana hasła</h4><div class="row"><input type="password" id="oldpass" maxlength="100" placeholder="Obecne hasło" autocomplete="current-password"><input type="password" id="newpass" maxlength="100" placeholder="Nowe hasło (min. 6)" autocomplete="new-password"><button data-act="newpass">Zmień</button></div>
+  <h4>Bezpieczeństwo</h4><div class="row"><button data-act="logoutall">Wyloguj inne urządzenia</button><button data-act="logout">Wyloguj</button></div>
+  <h4>Usunięcie konta</h4><div class="row"><input type="password" id="delpass" maxlength="100" placeholder="Hasło" autocomplete="current-password"><button data-act="delaccount">🗑 Usuń konto</button></div>`;
+
 /* ---------- napisy końcowe ---------- */
 const credits=$('#credits');
 function startCredits(){ credits.querySelector('.roll')!.innerHTML=`<h1>CARPAGEDDON</h1>${CREDITS.map(([t,l])=>`<h4>${esc(t)}</h4>${l.map(n=>`<p>${esc(n)}</p>`).join('')}`).join('')}`; credits.classList.remove('hidden'); }
@@ -222,16 +253,22 @@ function settingsHtml(){ return `    <h4>Muzyka</h4><input type="range" id="musi
     <h4>Efekty dźwiękowe</h4><input type="range" id="sfx" min="0" max="1" step=".05" value="${save.settings.sfx}">
     <h4>Jakość grafiki</h4><div class="row">${(['low','medium','high'] as const).map((q,i)=>`<button class="${save.settings.quality===q?'sel':''}" data-q="${q}">${['Niska','Średnia','Wysoka'][i]}</button>`).join('')}</div>
     <h4>Rozgrywka</h4><div class="row"><button data-act="shake">Wstrząsy kamery: ${save.settings.shake?'TAK':'NIE'}</button><button data-act="road">Ruch asfaltu: ${{front:'PRZY PRZODZIE',always:'ZAWSZE',never:'NIGDY'}[save.settings.roadMode]}</button><button data-act="numbers">Liczby obrażeń: ${save.settings.numbers?'TAK':'NIE'}</button></div>
-    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p>
+    <h4>Sterowanie</h4><p style="line-height:2">${controls}</p><div class="row"><button data-act="tutorial">🎓 Samouczek od nowa</button></div>
     <h4>Język</h4><div class="row" data-raw>${LANGS.map(([id,name])=>`<button class="${id===lang?'sel':''}" data-lang="${id}">${name}</button>`).join('')}</div>
     <h4>Powiadomienia</h4><div class="row">${account.token?`<button data-act="push">🔔 Powiadomienia: ${pushOn()?'TAK':'NIE'}</button>`:'<span>Dostępne po zalogowaniu.</span>'}</div><p style="font-size:13px;opacity:.7">Zaproszenia od znajomych, ogłoszenia i korona za wyzwanie dnia.</p>`; }
+function eventText(){
+  const b=account.bonus!, t=Math.max(0,Math.ceil((b.until-Date.now())/1000)), two=(n:number)=>String(n).padStart(2,'0');
+  const left=(t>=86400?`${Math.floor(t/86400)}d `:'')+`${two(Math.floor(t/3600)%24)}:${two(Math.floor(t/60)%60)}:${two(t%60)}`;
+  return `⚡ Wydarzenie: łuski ×${+b.mult} · zostało ${left}`;
+}
+setInterval(()=>{ const el=document.querySelector('#evtime'); if(!el) return; if(account.bonus&&account.bonus.until>Date.now()) el.textContent=eventText(); else el.remove(); },1000);
 function render(){
   if(session){ return renderOverlay(); }
   const S=save;
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
     <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="friends">🤝 ZNAJOMI${account.requests?`<span class="badge">${account.requests}</span>`:''}</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
     <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="comic">📖 Komiks</button><button class="ver" data-act="credits">🎬 Twórcy</button><button class="ver" data-go="feedback">🐞 Zgłoś błąd / pomysł</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
-    <div class="announce">${account.news?`<div>📣 ${esc(account.news)}</div>`:''}${account.bonus&&account.bonus.until>Date.now()?`<div>⚡ Wydarzenie: łuski ×${+account.bonus.mult} do ${new Date(account.bonus.until).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'})}</div>`:''}</div>
+    <div class="announce">${account.news?`<div>📣 ${esc(account.news)}</div>`:''}${account.bonus&&account.bonus.until>Date.now()?`<div id="evtime">${eventText()}</div>`:''}</div>
     <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
   else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}${curseHtml(save.curses,true)}
     <div class="row" style="margin-top:20px"><button class="primary" data-act="solo" style="font-size:28px">▶ ODPAL SILNIK</button></div><p style="opacity:.8;font-size:14px;line-height:2">${controls}</p></div></div>`;
@@ -250,10 +287,10 @@ function render(){
   else if(screen==='friends') menu.innerHTML=friendsHtml();
   else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
   else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO')}<div class="body"><p class="money">${esc(account.status)}</p>
-    ${account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button data-act="logout">Wyloguj</button></div>`
+    ${account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button class="primary" data-act="invitegame">📨 Zaproś znajomych</button></div>${profileHtml()}${accountManageHtml()}`
     :`<p>Załóż konto, żeby postęp nie zniknął po aktualizacji, czyszczeniu przeglądarki ani zmianie urządzenia. Obecny postęp przejdzie na nowe konto.</p>
     <div class="row"><input type="text" id="acnick" maxlength="14" placeholder="Nick" autocomplete="username"><input type="password" id="acpass" maxlength="100" placeholder="Hasło (min. 6)" autocomplete="current-password"></div>
-    <div class="row"><button class="primary" data-act="register">Załóż konto</button><button data-act="login">Zaloguj</button></div><p style="font-size:13px;opacity:.7">Nie używaj hasła z innych stron. Zapomniane hasło może zresetować właściciel gry.</p>`}</div></div>`;
+    <div class="row"><button class="primary" data-act="register">Załóż konto</button><button data-act="login">Zaloguj</button></div><p style="font-size:13px;opacity:.7">Nie używaj hasła z innych stron. Zapomniane hasło może zresetować właściciel gry.</p>${profileHtml()}`}</div></div>`;
   else if(screen==='upgrades') menu.innerHTML=`<div class="screen">${header('ULEPSZENIA')}<div class="body">${rebirthCard()}<div class="grid">${UPGRADES.map(u=>{ const l=S.upgrades[u.id]||0, max=l>=u.max, c=upgradeCost(u.id,l); return `<div class="card"><h3>${u.name}</h3><p>${u.desc}</p><div style="color:var(--acc)">${'■'.repeat(l)}${'□'.repeat(u.max-l)}</div><button data-up="${u.id}" ${max||S.scales<c?'disabled':''}>${max?'MAX':`Ulepsz za ${c}`}</button></div>`; }).join('')}</div>
     <h4>Osiągnięcia (+100 łusek każde)</h4><div class="grid">${ACHIEVEMENTS.map(a=>`<div class="card ${S.ach.includes(a.id)?'sel':'lock'}"><h3>${S.ach.includes(a.id)?'🏅 ':''}${a.name}</h3><p>${a.desc}</p></div>`).join('')}</div>
     <h4>Atlas Karpi</h4><div class="grid">${Object.values(ENEMIES).map(e=>`<div class="card"><h3 style="color:#${e.belly.toString(16).padStart(6,'0')}">${e.name}</h3><p>${e.tip}</p></div>`).join('')}</div></div></div>`;
@@ -274,7 +311,7 @@ function render(){
   else if(screen==='lobby'&&lobbyInfo){
     const L=lobbyInfo, me=L.players.find(p=>p.id===myNetId), host=!!me?.host;
     menu.innerHTML=`<div class="screen">${header(L.isPublic?'POKÓJ PUBLICZNY':'POKÓJ PRYWATNY','leave','<span></span>')}<div class="body"><p class="err">${esc(netError)}</p>
-      <div>Kod pokoju — podaj go znajomym:</div><div class="row"><span class="bigcode">${L.code}</span><button data-act="copy">Kopiuj</button></div>
+      <div>Kod pokoju — podaj go znajomym:</div><div class="row"><span class="bigcode">${L.code}</span><button data-act="copy">Kopiuj</button><button data-act="inviteroom">📨 Zaproś przez WhatsApp lub link</button></div>
       <h4>Ekipa (${L.players.length}/4)</h4><table>${L.players.map(p=>`<tr><td><span style="color:#${p.color.toString(16).padStart(6,'0')}">●</span> ${esc(p.name)}${p.id===myNetId?' (ty)':''}</td><td>${p.host?'👑 gospodarz':p.ready?'✅ gotowy':'⏳ czeka'}</td></tr>`).join('')}</table>
       <h4>Tryb ${host?'':'(wybiera gospodarz)'}</h4>${modeCards(L.mode,L.level,host)}${curseHtml(L.curses,host)}${inviteHtml()}
       <div class="row" style="margin-top:18px">${host?`<button class="primary" data-act="start" ${L.players.some(p=>!p.host&&!p.ready)?'disabled':''}>▶ START</button>`:`<button class="primary" data-act="ready">${me?.ready?'Anuluj gotowość':'✓ Jestem gotowy'}</button>`}</div></div></div>`;
@@ -284,6 +321,7 @@ function render(){
 menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
   if(t.id==='fbtext') return void (fb.text=t.value);
   if(t.id==='fbcontact') return void (fb.contact=t.value);
+  if(!['nick','music','sfx'].includes(t.id)) return; // pola haseł itp. nie są częścią zapisu
   if(t.id==='nick') save.name=t.value.slice(0,14)||'Zbyszek';
   if(t.id==='music'){ save.settings.music=audio.musicVol=+t.value; audio.volumes(); }
   if(t.id==='sfx'){ save.settings.sfx=audio.sfxVol=+t.value; audio.volumes(); }
@@ -317,6 +355,13 @@ menu.addEventListener('click',async e=>{
     case 'daily': return startDaily();
     case 'credits': return startCredits();
     case 'feedback': return void sendFeedback();
+    case 'brag': return brag();
+    case 'invitegame': return openShare('Zaproś znajomych',tr('Zagraj ze mną w Carpageddon! Motocykl kontra karpie:'),account.nick?friendLink():gameUrl());
+    case 'inviteroom': return openShare('Zaproś do pokoju',tr(`Wbijaj do mojego pokoju w Carpageddonie, kod ${lobbyInfo!.code}:`),gameUrl('?join='+lobbyInfo!.code));
+    case 'tutorial': resetTutorial(); alertBox('Samouczek włączy się przy następnej grze solo.'); return;
+    case 'newpass': return void account.manage({do:'password',old:$<HTMLInputElement>('#oldpass').value,password:$<HTMLInputElement>('#newpass').value});
+    case 'logoutall': return void account.manage({do:'logoutOthers'});
+    case 'delaccount': { const password=$<HTMLInputElement>('#delpass').value; if(!confirm('Usunąć konto na zawsze? Zniknie też lista znajomych.')) return; return void account.manage({do:'delete',password}); }
     case 'friendadd': { const nick=$<HTMLInputElement>('#fnick').value.trim(); if(nick) loadFriends({do:'add',nick}); return; }
     case 'friendjoin': return void conn.open().then(()=>{ conn.hello(); conn.send({t:'join',code:d.code!,loadout:myLoadout()}); }).catch(e=>{ netError=e.message; render(); });
     case 'install': if(installPrompt){ installPrompt.prompt(); installPrompt=null; return render(); } try{ localStorage.setItem('carp.iosHint','1'); }catch{} show('guide'); $('#appinfo').scrollIntoView(); return;
@@ -352,7 +397,15 @@ async function connectAndList(){
   catch(e){ netError=(e as Error).message; if(screen==='multiplayer') render(); }
 }
 async function fetchScores(){ serverScores=null; try{ await conn.open(); conn.send({t:'scores'}); }catch(e){ netError=(e as Error).message; if(screen==='leaderboard') render(); } }
-setInterval(()=>{ if(screen==='multiplayer'&&!session&&document.activeElement?.tagName!=='INPUT') conn.send({t:'list'}); },4000);
+setInterval(()=>{ if(screen==='multiplayer'&&!session&&!idle(3)&&document.activeElement?.tagName!=='INPUT') conn.send({t:'list'}); },4000);
+// po 10 minutach bezczynności rozłączamy się, żeby serwer mógł zasnąć
+setInterval(()=>{
+  if(!conn.ws||!idleFor(10)||reconnecting||(session?.online&&!ended)) return;
+  const wasIn=screen==='lobby'||!!session?.online;
+  if(session?.online) endSession();
+  forgetRoom(); conn.drop(); lobbyInfo=null; rooms=[];
+  if(wasIn){ screen='multiplayer'; netError='Rozłączono po 10 minutach bezczynności.'; render(); }
+},60_000);
 
 conn.on=(m:S2C)=>{
   if(m.t==='rooms'){ const same=JSON.stringify(rooms)===JSON.stringify(m.rooms); rooms=m.rooms; if(!same&&screen==='multiplayer'&&!session&&document.activeElement?.tagName!=='INPUT') render(); }
@@ -434,7 +487,7 @@ function onSession(m:Extract<S2C,{t:'session'}>){
   if(session?.online){ if(m.restored) keptEarned=earned; else if(!ended) finishRun(); session=null; endSession(); }
 }
 
-function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,myLoadout(),undefined,save.curses)); }
+function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,myLoadout(),undefined,save.curses)); startTutorial(isTouch,save.stats.games); }
 function begin(s:Session){
   resetTouch(); goFullscreen(); stopCine(); account.event('game'); session=s; cheating=false; cheated=false; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k=''; stopCredits(); emotes.clear(); marks=[]; netError='';
   view.reset(); view.hideMenu(); menu.innerHTML=''; (document.activeElement as HTMLElement)?.blur();
@@ -442,7 +495,7 @@ function begin(s:Session){
   if(keptEarned){ earned=keptEarned; keptEarned=null; }
 }
 function endSession(){
-  stopCine(); session?.destroy(); session=null; cheating=false; document.querySelector('#cheats')?.remove(); view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
+  stopTutorial(); stopCine(); session?.destroy(); session=null; cheating=false; document.querySelector('#cheats')?.remove(); view.reset(); $('#hud').classList.add('hidden'); document.body.classList.remove('playing'); menu.innerHTML=''; ended=false; paused=false; mouseDown=false;
 }
 function quit(){ const online=session?.online; if(online) forgetRoom(); if(!ended) finishRun(); endSession(); lobbyInfo=null; show(online?'multiplayer':'main'); }
 function togglePause(){ paused=!paused; pauseSettings=false; render(); }
@@ -474,7 +527,7 @@ function renderOverlay(){
       ${s.players.length>1?s.players.map(q=>`<tr><td>${esc(q.name)}</td><td>${q.score}</td></tr>`).join(''):''}</table>
       <p class="money">${gotAch.map(a=>'🏅 '+esc(a)).join('<br>')}</p>
       ${session!.online?(lobbyInfo?.players.find(q=>q.id===myNetId)?.host?'<button class="primary" data-act="again">↻ Jeszcze raz (cała ekipa)</button>':'<p>Czekaj, aż gospodarz zacznie od nowa…</p>'):'<button class="primary" data-act="again">↻ Jeszcze raz</button>'}
-      <button data-act="quit">Do menu</button></div>`;
+      <button data-act="brag">📣 Pochwal się wynikiem</button><button data-act="quit">Do menu</button></div>`;
   } else if(paused&&pauseSettings) menu.innerHTML=`<div class="modal tall"><h2>USTAWIENIA</h2>${settingsHtml()}<div class="row" style="justify-content:center;margin-top:16px"><button class="primary" data-act="pback">← Wróć</button></div></div>`;
   else if(paused) menu.innerHTML=`<div class="modal"><h2>PAUZA</h2>${session!.online?'<p>W multiplayerze gra toczy się dalej!</p>':''}<p style="line-height:2">${controls}</p>
     ${p?.perks.length?`<p>Bonusy: ${p.perks.map(id=>PERKS.find(x=>x.id===id)!.name).join(', ')}</p>`:''}
@@ -609,14 +662,16 @@ $('#perks').addEventListener('click',e=>{ const c=(e.target as HTMLElement).clos
 
 /* ---------- start gry i wejście z powiadomienia ---------- */
 let pendingJoin=(new URLSearchParams(location.search).get('join')||'').toUpperCase().slice(0,4);
-if(pendingJoin) history.replaceState(null,'',location.pathname);
+const linkFriend=(new URLSearchParams(location.search).get('friend')||'').trim();
+if(/^[\p{L}\p{N} _-]{3,14}$/u.test(linkFriend)) try{ localStorage.setItem('carp.friend',linkFriend); }catch{}
+if(pendingJoin||linkFriend) history.replaceState(null,'',location.pathname);
 function joinRoom(code:string){
   if(session){ alertBox('Wyjdź z gry, żeby dołączyć do innego pokoju.'); return; }
   conn.open().then(()=>{ conn.hello(); conn.send({t:'join',code,loadout:myLoadout()}); }).catch(e=>{ netError=e.message; screen='multiplayer'; render(); });
 }
 function intro(){
   const flag=(k:string)=>{ try{ return localStorage.getItem(k); }catch{ return null; } };
-  const after=()=>{ try{ localStorage.setItem('carp.comic','1'); }catch{} if(pendingJoin) joinRoom(pendingJoin); pendingJoin=''; };
+  const after=()=>{ try{ localStorage.setItem('carp.comic','1'); }catch{} if(pendingJoin) joinRoom(pendingJoin); pendingJoin=''; takeFriendLink(); };
   if(flag('carp.nointro')) return after();
   runIntro(audio,{comic:!flag('carp.comic'),langs:LANGS,lang,setLang:pickLang},after);
 }
@@ -633,7 +688,8 @@ function frame(now:number){
     else if((paused||cheating)&&!session.online&&!ended){ pressed.clear(); }
     else {
       const input=paused||ended?emptyInput():readInput(lastState);
-      if(paused||ended) input.weapon=weapon;
+      if(paused||ended) input.weapon=weapon; else tickTutorial(input,dt);
+      if(ended) stopTutorial();
       const {state,events}=session.update(input,dt);
       if(state){
         lastState=state;
