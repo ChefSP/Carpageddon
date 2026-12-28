@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /api/
+Disallow: /owner
+
+Sitemap: https://carpageddon-ek2v.onrender.com/sitemap.xml

@@ -59,3 +59,21 @@ Wygląd modeli 3D (karpie, motory) to `client/render/models.ts` — to już trud
 ## Czego nie ruszać
 - `shared/sim/` i `server/` — zasady gry i serwer.
 - Haseł (`OWNER_PASSWORD`, `DATABASE_URL`) **nigdy** nie wpisuj w plikach; są tylko w ustawieniach Rendera.
+
+## Napisy końcowe i kontakt
+Plik `shared/credits.ts`: lista `CREDITS` (kto za co) i `CONTACT` (adres e-mail w grze).
+
+## Zgłoszenia od graczy
+Gracz wysyła je przyciskiem „Zgłoś błąd / pomysł”. Czytasz je i usuwasz w panelu `/owner.html` (sekcja „Zgłoszenia od graczy”, mieści 200 najnowszych).
+
+## Google (żeby gra się wyszukiwała)
+1. Wejdź na https://search.google.com/search-console i zaloguj się kontem Google.
+2. „Dodaj usługę” → typ **Prefiks adresu URL** → `https://carpageddon-ek2v.onrender.com/`
+3. Wybierz weryfikację **Plik HTML**, pobierz plik `google….html`.
+4. Wrzuć go na GitHuba do folderu `client/public/` i poczekaj, aż Render skończy wdrożenie.
+5. Kliknij „Zweryfikuj”. Pliku potem nie usuwaj.
+6. „Mapy witryn” → wpisz `sitemap.xml` → Prześlij.
+7. „Sprawdzenie adresu URL” → wklej adres gry → „Poproś o zindeksowanie”.
+
+Trwa to od kilku dni do kilku tygodni. Pomagają linki do gry z innych stron (YouTube, TikTok, Discord).
+Adres gry jest wpisany w `client/index.html`, `client/public/robots.txt` i `sitemap.xml` — przy zmianie domeny popraw go w tych trzech plikach.

@@ -132,6 +132,7 @@ export function makeApi(store:Store, live:Live){
         const now=Date.now(), list=[...store.users.values()];
         return [200,{db:store.kind, accounts:list.length, online:active.size, onlineNames:[...active.values()].map(a=>a.nick||'gość'), day:list.filter(u=>now-u.seen<864e5).length, week:list.filter(u=>now-u.seen<7*864e5).length,
           ...counters, rooms:live.rooms(), links:store.kv.links||[], news:store.kv.news||'', bonus:bonus(), regOff:!!store.kv.regOff, champ:daily().champ?.name||'', daily:daily().list.slice(0,20).map(x=>({name:x.name,score:x.score})), scores:(store.kv.scores||[]).slice(0,50),
+          feedback:store.kv.feedback||[],
           users:list.sort((a,b)=>b.seen-a.seen).slice(0,500).map(u=>({key:u.key,nick:u.nick,created:u.created,seen:u.seen,banned:!!u.banned,scales:Math.max(0,(u.save?.scales||0)+(u.gift||0)),kills:u.save?.stats?.kills||0,games:u.save?.stats?.games||0}))}];
       }
       if(url==='/api/owner/export') { const {vapid:_,...kv}=store.kv; return [200,{at:new Date().toISOString(),kv,users:[...store.users.values()].map(({salt,hash,tokens,push,...u})=>u)}]; }
@@ -142,6 +143,7 @@ export function makeApi(store:Store, live:Live){
       switch(b.do){
         case 'links': await store.setKV('links',cleanLinks(b.links)); break;
         case 'news': await store.setKV('news',String(b.news||'').slice(0,200)); { const n=String(store.kv.news||''); if(n) for(const x of store.users.values()) push(x,n); } break;
+        case 'delFeedback': await store.setKV('feedback',(store.kv.feedback||[]).filter((x:any)=>x.id!==b.id)); break;
         case 'clearScores': await store.setKV('scores',[]); break;
         case 'clearDaily': await store.setKV('daily',{...daily(),list:[]}); break;
         case 'event': { const mult=Math.floor(Number(b.mult)||0), hours=Math.max(0,Math.min(720,Number(b.hours)||0)); await store.setKV('event',mult>1&&hours>0?{mult:Math.min(5,mult),until:Date.now()+hours*36e5}:null); break; }
@@ -161,6 +163,14 @@ export function makeApi(store:Store, live:Live){
     }
     if(req.method!=='POST') return [404,{error:'Nie ma'}];
     const b=await body(req);
+    if(url==='/api/feedback'){
+      const text=String(b.text||'').trim().slice(0,1000);
+      if(text.length<5) return [400,{error:'Napisz trochę więcej.'}];
+      if(limited('fb:'+ip,5)) return [429,{error:'Za dużo zgłoszeń. Spróbuj za 10 minut.'}];
+      const item={id:randomBytes(6).toString('hex'),at:Date.now(),type:['bug','idea','other'].includes(b.type)?b.type:'other',text,nick:userOf(req)?.nick||'gość',contact:String(b.contact||'').trim().slice(0,80),info:String(b.info||'').slice(0,200)};
+      await store.setKV('feedback',[item,...(store.kv.feedback||[])].slice(0,200));
+      return [200,{ok:true}];
+    }
     if(url==='/api/event'){
       if(limited('ev:'+ip,600)) return [429,{}];
       const u=userOf(req); const cid=u?.key||'g:'+String(b.cid||ip).slice(0,40);

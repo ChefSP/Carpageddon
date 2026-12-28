@@ -210,3 +210,11 @@ body.touch #social button{font-size:15px;min-width:0;padding:3px 7px}
 #photo{position:fixed;inset:0;z-index:30;touch-action:none;cursor:grab;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:10px}
 #photo p{font-size:13px;background:#0008;padding:4px 10px;border-radius:6px}#photo .row{justify-content:center}
 body.photo #hud,body.photo #menu,body.photo #touch{display:none!important}
+
+textarea{display:block;width:100%;max-width:640px;box-sizing:border-box;background:#11131f;border:2px solid var(--line);color:#fff;padding:9px 12px;font:inherit;font-size:16px;border-radius:4px;outline:none;user-select:text;-webkit-user-select:text;resize:vertical;margin:8px 0}
+textarea:focus{border-color:var(--acc)}
+#fbcontact{width:100%;max-width:640px;box-sizing:border-box}
+a.mail{color:var(--acc);font-size:18px;word-break:break-all;user-select:text;-webkit-user-select:text}
+/* własne logo studia: okrągły medal z zieloną poświatą */
+#logoanim .coin>img{object-fit:cover;border-radius:50%;box-shadow:0 0 0 4px #9dff1f,0 0 60px #6bff1f88}
+#logoanim:has(.coin>img) .rays{background:repeating-conic-gradient(#8dff1f1f 0 9deg,transparent 9deg 18deg)}

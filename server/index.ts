@@ -155,7 +155,7 @@ setInterval(()=>{
 setInterval(()=>{ const now=Date.now(); for(const r of rooms.values()){ for(const [k,a] of r.away) if(a.until<now) r.away.delete(k); if(!r.clients.length&&!r.away.size) rooms.delete(r.code); } },10_000);
 
 /* ---------- HTTP + WebSocket ---------- */
-const MIME:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
+const MIME:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8'};
 const loadoutOf=(c:Client):Loadout=>({...c.loadout,champ:!!c.user&&c.user===api.championKey()});
 const api=makeApi(store,{
   roomOf:(key:string)=>{ for(const r of rooms.values()) if(r.clients.some(c=>c.user===key)) return {code:r.code,playing:!!r.world,full:r.clients.length>=MAX_PLAYERS}; return null; },

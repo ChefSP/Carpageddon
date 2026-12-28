@@ -8,7 +8,7 @@ import { AudioSys } from './audio/audio';
 import { LocalSession, NetSession, Connection, type Session } from './net/session';
 import { runCheat, CHEAT_HELP } from './ui/cheats';
 import { loadSave, persist, loadout, checkAchievements, canRebirth, rebirth, restart, unlocked } from './ui/save';
-import { CREDITS } from '../shared/credits';
+import { CREDITS, CONTACT } from '../shared/credits';
 import { startI18n, setLang, lang, LANGS } from './ui/i18n';
 import { runIntro, showComic } from './ui/intro';
 import { openPhoto, inPhoto } from './ui/photo';
@@ -41,7 +41,7 @@ let lastState:State|null=null;
 const keys=new Set<string>(); let mx=innerWidth/2, my=innerHeight*.35, mouseDown=false, weapon=0;
 const pressed=new Set<string>();
 addEventListener('keydown',e=>{
-  if((e.target as HTMLElement).tagName==='INPUT'){ if(e.code==='Enter'&&screen==='account'&&!session) menu.querySelector<HTMLButtonElement>('[data-act=login]')?.click(); return; }
+  if(['INPUT','TEXTAREA'].includes((e.target as HTMLElement).tagName)){ if(e.code==='Enter'&&screen==='account'&&!session) menu.querySelector<HTMLButtonElement>('[data-act=login]')?.click(); return; }
   audio.unlock(); secretKeys(e.code);
   if(e.code==='Backquote'&&session&&!ended){ e.preventDefault(); if(session.online||(session as LocalSession).day) toast('Kody działają tylko w zwykłej grze solo'); else openCheats(); return; }
   if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
@@ -65,7 +65,7 @@ addEventListener('blur',()=>{ keys.clear(); mouseDown=false; });
 addEventListener('mousemove',e=>{ mx=e.clientX; my=e.clientY; });
 addEventListener('mousedown',e=>{ audio.unlock(); if(e.button===0&&(e.target as HTMLElement).id==='game') mouseDown=true; });
 addEventListener('mouseup',e=>{ if(e.button===0) mouseDown=false; });
-addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('contextmenu',e=>{ if(!['INPUT','TEXTAREA'].includes((e.target as HTMLElement).tagName)) e.preventDefault(); });
 addEventListener('wheel',e=>{ const p=lastState?.players.find(p=>p.id===session?.you); if(p&&session) cycle(p.weapons,Math.sign(e.deltaY)); },{passive:true});
 function cycle(list:number[],d:number){ const i=list.indexOf(weapon); weapon=list[(i+d+list.length)%list.length]; }
 let rmb=false; addEventListener('mousedown',e=>{ if(e.button===2) rmb=true; }); addEventListener('mouseup',e=>{ if(e.button===2) rmb=false; });
@@ -197,6 +197,26 @@ function modeCards(cur:Mode,curLevel:number,host:boolean){
 }
 const controls=isTouch?`<div>Lewy kciuk: jazda · SKOK i SZARŻA z prawej · strzela samo, a palcem w cel celujesz sam</div>`:`<div><kbd>W A S D</kbd> jazda · <kbd>Mysz</kbd> celowanie i strzał · <kbd>Spacja</kbd> skok · <kbd>Shift</kbd> szarża (unik i taran) · <kbd>W</kbd> przy limicie: pełny gaz · <kbd>G</kbd> bombka<br><kbd>1–6</kbd>/<kbd>Q E</kbd> broń · <kbd>R</kbd> przeładuj · <kbd>PPM</kbd>/<kbd>C</kbd> spójrz w tył · <kbd>H</kbd> klakson · <kbd>Esc</kbd> pauza · <kbd>&#96;</kbd> kody</div>`;
 
+/* ---------- zgłoszenia od graczy ---------- */
+const fb={type:'bug',text:'',contact:'',status:'',busy:false};
+const fbInfo=()=>`v${CHANGELOG[0].v} · ${innerWidth}×${innerHeight} · ${navigator.userAgent}`.slice(0,200);
+function feedbackHtml(){ return `<div class="screen">${header('ZGŁOŚ BŁĄD LUB POMYSŁ')}<div class="body">
+  <div class="row">${[['bug','🐞 Błąd'],['idea','💡 Pomysł'],['other','✉ Inne']].map(([id,n])=>`<button class="${fb.type===id?'sel':''}" data-fbtype="${id}">${n}</button>`).join('')}</div>
+  <textarea id="fbtext" maxlength="1000" rows="6" placeholder="Co się stało albo co dodać?">${esc(fb.text)}</textarea>
+  <div class="row"><input type="text" id="fbcontact" maxlength="80" placeholder="E-mail, jeśli chcesz odpowiedź (opcjonalnie)" value="${esc(fb.contact)}"></div>
+  <div class="row"><button class="primary" data-act="feedback" ${fb.busy?'disabled':''}>Wyślij</button></div><p class="money">${esc(fb.status)}</p>
+  <p style="font-size:13px;opacity:.7">Do zgłoszenia dołączamy nick, wersję gry, rozmiar ekranu i nazwę przeglądarki.</p>
+  <h4>Kontakt</h4><p>Możesz też napisać maila:</p><div class="row"><a class="mail" data-raw href="mailto:${CONTACT}?subject=Carpageddon">✉ ${CONTACT}</a></div></div></div>`; }
+async function sendFeedback(){
+  if(fb.busy) return; fb.busy=true; fb.status='Wysyłam…'; render();
+  try{
+    const r=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json',...(account.token?{Authorization:'Bearer '+account.token}:{})},body:JSON.stringify({type:fb.type,text:fb.text,contact:fb.contact,info:fbInfo()})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){ fb.text=''; fb.status='Dzięki! Zgłoszenie doszło.'; } else fb.status=j.error||'Nie udało się wysłać. Napisz maila.';
+  }catch{ fb.status='Nie udało się wysłać. Napisz maila.'; }
+  fb.busy=false; if(screen==='feedback'&&!session) render();
+}
+
 /** Te same opcje w menu i w pauzie. */
 function settingsHtml(){ return `    <h4>Muzyka</h4><input type="range" id="music" min="0" max="1" step=".05" value="${save.settings.music}">
     <h4>Efekty dźwiękowe</h4><input type="range" id="sfx" min="0" max="1" step=".05" value="${save.settings.sfx}">
@@ -210,7 +230,7 @@ function render(){
   const S=save;
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
     <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="friends">🤝 ZNAJOMI${account.requests?`<span class="badge">${account.requests}</span>`:''}</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
-    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="comic">📖 Komiks</button><button class="ver" data-act="credits">🎬 Twórcy</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="comic">📖 Komiks</button><button class="ver" data-act="credits">🎬 Twórcy</button><button class="ver" data-go="feedback">🐞 Zgłoś błąd / pomysł</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
     <div class="announce">${account.news?`<div>📣 ${esc(account.news)}</div>`:''}${account.bonus&&account.bonus.until>Date.now()?`<div>⚡ Wydarzenie: łuski ×${+account.bonus.mult} do ${new Date(account.bonus.until).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'})}</div>`:''}</div>
     <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
   else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}${curseHtml(save.curses,true)}
@@ -226,6 +246,7 @@ function render(){
     <h4>Arsenał</h4>${WEAPONS.map((w,i)=>{ const own=S.weapons.includes(i); return `<div class="card" style="margin-bottom:8px"><h3>${i+1}. ${w.name}</h3><p>${w.desc}</p>${own?'<b class="money">✓ W arsenale</b>':`<button data-weapon="${i}" ${S.scales<w.cost?'disabled':''}>Kup za ${w.cost}</button>`}</div>`; }).join('')}</div></div>`;
   else if(screen==='guide') menu.innerHTML=`<div class="screen">${header('PORADNIK')}<div class="body">${guideHtml()}</div></div>`;
   else if(screen==='daily') menu.innerHTML=dailyHtml();
+  else if(screen==='feedback') menu.innerHTML=feedbackHtml();
   else if(screen==='friends') menu.innerHTML=friendsHtml();
   else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
   else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO')}<div class="body"><p class="money">${esc(account.status)}</p>
@@ -261,6 +282,8 @@ function render(){
 }
 
 menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
+  if(t.id==='fbtext') return void (fb.text=t.value);
+  if(t.id==='fbcontact') return void (fb.contact=t.value);
   if(t.id==='nick') save.name=t.value.slice(0,14)||'Zbyszek';
   if(t.id==='music'){ save.settings.music=audio.musicVol=+t.value; audio.volumes(); }
   if(t.id==='sfx'){ save.settings.sfx=audio.sfxVol=+t.value; audio.volumes(); }
@@ -268,7 +291,7 @@ menu.addEventListener('input',e=>{ const t=e.target as HTMLInputElement;
 });
 menu.addEventListener('click',async e=>{
   audio.unlock();
-  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-lang],[data-invite],[data-curse],[data-fr],[data-suit],[data-helm],[data-tone],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
+  const t=(e.target as HTMLElement).closest('[data-go],[data-act],[data-fbtype],[data-lang],[data-invite],[data-curse],[data-fr],[data-suit],[data-helm],[data-tone],[data-mode],[data-level],[data-bike],[data-paint],[data-hat],[data-weapon],[data-up],[data-q],[data-join],[data-perk]') as HTMLElement|null;
   if(!t||(t as HTMLButtonElement).disabled) return;
   const d=t.dataset; audio.play('ui');
   if(d.go){ if(d.go==='leave'){ forgetRoom(); conn.send({t:'leave'}); lobbyInfo=null; return show('multiplayer'); } return show(d.go); }
@@ -280,6 +303,7 @@ menu.addEventListener('click',async e=>{
   if(d.tone) save.tone=+d.tone;
   if(d.curse){ if(screen==='lobby') return conn.send({t:'settings',mode:lobbyInfo!.mode,level:lobbyInfo!.level,curses:toggle(lobbyInfo!.curses,d.curse)}); save.curses=toggle(save.curses,d.curse); }
   if(d.lang) pickLang(d.lang);
+  if(d.fbtype){ fb.type=d.fbtype; return render(); }
   if(d.invite) return void invite(d.invite);
   if(d.fr){ if(d.fr==='remove'&&!confirm(`Usunąć ${d.nick} ze znajomych?`)) return; return void loadFriends({do:d.fr,nick:d.nick!}); }
   if(d.hat) save.hat=d.hat;
@@ -292,6 +316,7 @@ menu.addEventListener('click',async e=>{
     case 'solo': return startSolo();
     case 'daily': return startDaily();
     case 'credits': return startCredits();
+    case 'feedback': return void sendFeedback();
     case 'friendadd': { const nick=$<HTMLInputElement>('#fnick').value.trim(); if(nick) loadFriends({do:'add',nick}); return; }
     case 'friendjoin': return void conn.open().then(()=>{ conn.hello(); conn.send({t:'join',code:d.code!,loadout:myLoadout()}); }).catch(e=>{ netError=e.message; render(); });
     case 'install': if(installPrompt){ installPrompt.prompt(); installPrompt=null; return render(); } try{ localStorage.setItem('carp.iosHint','1'); }catch{} show('guide'); $('#appinfo').scrollIntoView(); return;

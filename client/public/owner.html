@@ -12,6 +12,7 @@ select,input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px s
 <p class="err" id="err"></p>
 <main id="app" hidden>
 <div class="tiles" id="tiles"></div><p id="who"></p>
+<h2>Zgłoszenia od graczy <span id="fbn"></span></h2><div id="feedback"></div>
 <h2>Ogłoszenie w menu gry</h2><div class="row"><input id="news" maxlength="200" style="flex:1" placeholder="np. Nowa aktualizacja!"><button id="saveNews">Zapisz</button></div>
 <h2>Wydarzenie: więcej łusek</h2><div class="row"><select id="mult"><option value="2">×2</option><option value="3">×3</option><option value="5">×5</option></select><input id="hours" type="number" min="1" max="720" value="24" style="width:90px"> godz. <button id="startEvent">Włącz</button><button id="stopEvent">Wyłącz</button></div><p id="eventInfo"></p>
 <h2>Wszyscy gracze</h2><div class="row"><button id="giftAll">Łuski dla wszystkich kont</button><button id="reg"></button><button id="export">Pobierz kopię danych</button></div>
@@ -33,6 +34,7 @@ async function load(){const d=await api('overview');$('#app').hidden=false;$('#l
  const t=$('#tiles');t.replaceChildren();for(const [n,v] of [['Konta',d.accounts],['Online teraz',d.online],['Aktywni 24 h',d.day],['Aktywni 7 dni',d.week],['Wejścia',d.visits],['Rozegrane gry',d.games]]){const x=el('div',n);x.className='tile';x.prepend(el('b',v));t.append(x)}
  $('#who').textContent='Teraz w grze: '+(d.onlineNames.join(', ')||'nikogo')+' · Baza: '+d.db;
  if(first){first=false;$('#news').value=d.news;$('#links').replaceChildren();d.links.forEach(linkRow)}
+ $('#fbn').textContent='('+d.feedback.length+')';$('#feedback').replaceChildren(...(d.feedback.length?d.feedback.map(f=>{const x=el('pre');x.textContent=({bug:'🐞 Błąd',idea:'💡 Pomysł',other:'✉ Inne'})[f.type]+' · '+f.nick+' · '+new Date(f.at).toLocaleString('pl-PL')+(f.contact?' · kontakt: '+f.contact:'')+'\n'+f.text+'\n'+f.info+'\n';x.append(el('button','Usuń',()=>act({do:'delFeedback',id:f.id})));return x}):[el('p','Nic nowego.')]));
  $('#rooms').replaceChildren(row(['Kod','Gracze','Stan','Typ',''],true),...d.rooms.map(r=>row([r.code,r.players.join(', '),r.playing?'gra':'poczekalnia',r.isPublic?'publiczny':'prywatny',el('button','Zamknij',()=>{if(confirm('Zamknąć pokój '+r.code+'?'))act({do:'closeRoom',code:r.code})})])));
  $('#eventInfo').textContent=d.bonus?'Trwa: łuski ×'+d.bonus.mult+' do '+new Date(d.bonus.until).toLocaleString('pl-PL'):'Brak wydarzenia.';
  $('#reg').textContent=d.regOff?'Włącz rejestrację (teraz wyłączona)':'Wyłącz rejestrację';
