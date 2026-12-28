@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ENEMIES, BOSSES, type EnemyType, type BossType, type VehicleType, SKINS } from '../../shared/data';
 import { box, ball, rock, cyl, cone, torus, cached, mesh, mat, metalMat, glowMat, textTexture, type Part } from './build';
 
+import { useCustom } from './custom';
+
 const shade=(c:number,k:number)=>new THREE.Color(c).multiplyScalar(k).getHex();
 
 /* ================= KARP ================= */
@@ -62,6 +64,7 @@ export function makeCarp(type:EnemyType):Fish{
   const f=fishBase(type,d.color,d.belly,type==='zloty'?goldMat:type==='pancerny'?metalMat:mat,x.parts,x.glow);
   f.inner.scale.setScalar(d.scale);
   if(type==='galareta'){ const jelly=new THREE.Mesh(new THREE.IcosahedronGeometry(1.15,1).scale(.85,.85,1.25),new THREE.MeshStandardMaterial({color:0xbfffe8,flatShading:true,transparent:true,opacity:.28,roughness:.1,depthWrite:false})); f.inner.add(jelly); }
+  if(useCustom('karp-'+type,f.inner,[f.body,f.tail],true)) f.inner.children.forEach(o=>{ if((o as THREE.Mesh).isMesh) o.visible=false; });
   return f;
 }
 
@@ -81,6 +84,7 @@ export function makeBoss(type:BossType):Fish{
   const m=(type==='karpator'?metalMat:mat);
   const f=fishBase('boss-'+type,d.color,d.belly,m,parts,glow);
   f.inner.scale.setScalar(d.scale);
+  if(useCustom('boss-'+type,f.inner,[f.body,f.tail],true)) f.inner.children.forEach(o=>{ if((o as THREE.Mesh).isMesh) o.visible=false; });
   return f;
 }
 
@@ -188,6 +192,7 @@ export function makeVehicle(type:VehicleType,id:number):Truck{
   const doors=[-1,1].map(s=>{ const g=new THREE.Group(); g.position.set(s*w/2,type==='ciezarowka'?2.35:1.75,-l/2-.14); const dm=mesh(cached(`door${s}:${type}:${id%colors.length}`,()=>[box(shade(c,.85),[-s*w/4,0,0],[w/2-.04,h*.72,.1]),box(0x22242a,[-s*w*.43,0,-.08],[.08,.5,.06])])); g.add(dm); root.add(g); return g; });
   // karpie wyglądające z włazu dachowego
   for(let i=0;i<2;i++){ const f=makeCarp('zwykly'); f.inner.scale.setScalar(.6); f.root.position.set((i-.5)*.8,type==='ciezarowka'?3.95:type==='bus'?3.25:2.8,type==='bus'?.6-i*.4:-1-i*.3); f.root.rotation.x=-1.2; f.root.name='peek'; root.add(f.root); }
+  if(useCustom('pojazd-'+type,root,[body])) root.children.forEach(o=>{ if((o as THREE.Mesh).isMesh||doors.includes(o as THREE.Group)) o.visible=false; });
   const bar=makeBar(3.2); bar.root.position.y=type==='ciezarowka'?5:4.3; root.add(bar.root);
   return {root,wheels,doors,body,bar};
 }
@@ -211,7 +216,8 @@ export function makeObstacle(kind:string):THREE.Object3D{
       default: return [box(0xff00ff,[0,.5,0],[1,1,1])];
     }
   };
-  return mesh(cached('obs:'+kind,P));
+  const m=mesh(cached('obs:'+kind,P)), g=new THREE.Group();
+  return useCustom('przeszkoda-'+kind,g,[m])?g:m;
 }
 export function makeHammers():THREE.Group{
   const g=new THREE.Group(); const geo=cached('hammer',()=>[box(0x8a5a2a,[1.2,0,0],[1.6,.16,.16]),box(0xc9ced6,[2.2,0,0],[.6,.7,1.1]),box(0xffe040,[2.2,0,0],[.66,.2,1.16])]);

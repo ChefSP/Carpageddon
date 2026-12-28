@@ -48,6 +48,8 @@ export function addPlayer(w:World, id:number, l:Loadout):Player{
     score:0, kills:0, vkills:0, combo:0, comboT:0, bestCombo:0, scales:0, gold:0, hammer:0, hammerT:0, honks:0, honkT:0, strong:0, hat:l.hat||'auto', suit:l.suit??-1, helm:l.helm??-1, tone:l.tone??TONES[0], champ:!!l.champ, slippy:cursed(w,'slisko'), quad:0, shield:0, frenzy:0, slow:0, perks:[], offer:[], up };
   w.s.players.push(p); return p;
 }
+/** Koszt szarży po boostach (ten sam na serwerze, w predykcji i na pasku). */
+export const dashCost=(p:Player)=>DASH.cost*Math.pow(.85,perkCount(p,'turbo'));
 export const perkCount=(p:Player,id:string)=>{ let n=0; for(const x of p.perks) if(x===id) n++; return n; };
 export const magSize=(p:Player,i:number)=>Math.round(WEAPONS[i].mag*(1+.12*(p.up.mag|0)));
 
@@ -99,7 +101,7 @@ export function damageEnemy(w:World,e:Enemy,dmg:number,owner:number,crit=false){
   emit(w,{k:'die',x:e.x,y:e.y,z:e.z,s:e.type,p:owner});
   w.s.totalKills++;
   if(p){
-    p.kills++; addScore(p,d.score*(1+GAS.score*w.s.gas)); p.boost=Math.min(p.boostMax,p.boost+DASH.perKill); p.scales+=Math.max(1,Math.round(d.cost));
+    p.kills++; addScore(p,d.score*(1+GAS.score*w.s.gas)); p.boost=Math.min(p.boostMax,p.boost+DASH.perKill); { const gain=Math.max(1,Math.round(d.cost))*(1+.25*perkCount(p,'wallet')); p.scales+=Math.floor(gain)+(gain%1&&w.rnd()<gain%1?1:0); }
     if(p.alive&&!cursed(w,'glod')) p.hp=Math.min(p.maxHp,p.hp+1.5*perkCount(p,'vamp'));
     if(e.type==='dzwigar'){ p.strong++; p.scales+=200; dropPickup(w,e.x,e.z,'mlot'); dropPickup(w,e.x+2,e.z,'bomb'); emit(w,{k:'msg',s:'Karp Dźwigar padł! +200 łusek'}); }
     if(e.type==='zloty'){ p.gold++; wish(w,p,e); }

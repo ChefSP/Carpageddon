@@ -77,3 +77,24 @@ Gracz wysyła je przyciskiem „Zgłoś błąd / pomysł”. Czytasz je i usuwas
 
 Trwa to od kilku dni do kilku tygodni. Pomagają linki do gry z innych stron (YouTube, TikTok, Discord).
 Adres gry jest wpisany w `client/index.html`, `client/public/robots.txt` i `sitemap.xml` — przy zmianie domeny popraw go w tych trzech plikach.
+
+## Darmowa grafika, muzyka i dźwięki
+Najpierw sprawdź licencję konkretnego pliku. **CC0** = bierz i nie podpisuj. **CC-BY** = dopisz autora w `shared/credits.ts`.
+Unikaj „NC” i „tylko do użytku osobistego”.
+
+| Co | Gdzie | Licencja |
+|---|---|---|
+| Modele 3D | https://kenney.nl/assets · https://quaternius.com | CC0 |
+| Modele 3D (pojedyncze) | https://poly.pizza | różne, zwykle CC-BY |
+| Muzyka | https://pixabay.com/music | licencja Pixabay, bez podpisu |
+| Muzyka | https://incompetech.com | CC-BY |
+| Muzyka i dźwięki | https://opengameart.org (filtr CC0) | różne |
+| Efekty | https://kenney.nl/assets (kategoria Audio) | CC0 |
+| Efekty | https://freesound.org (filtr CC0, wymaga konta) | różne |
+
+- **Modele** wrzucasz do `client/modele/` (nazwy w `client/modele/PRZECZYTAJ.md`).
+- **Muzykę i efekty** do `client/sounds/` (nazwy w `client/sounds/PRZECZYTAJ.md`), np. `muzyka-menu.mp3`, `muzyka.mp3`, `muzyka-boss.mp3`, `boom.mp3`.
+- Własne modele możesz zrobić w https://www.blockbench.net (w przeglądarce) lub Blenderze i zapisać jako `.glb`.
+
+## Kopia zapasowa
+Panel → „Pobierz kopię danych” zapisuje plik, „Wgraj kopię” go przywraca (niczego nie kasuje).

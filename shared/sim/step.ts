@@ -49,13 +49,14 @@ function intermission(w:World){
     if(!p.alive){ p.alive=true; p.hp=p.maxHp*.5; p.inv=3; emit(w,{k:'revive',x:p.x,y:1,z:p.z,p:p.id}); }
     if(!cursed(w,'glod')) p.hp=Math.min(p.maxHp,p.hp+p.maxHp*.2);
     for(const i of p.weapons) if(isFinite(WEAPONS[i].reserve)) p.res[i]=Math.min(WEAPONS[i].reserve,p.res[i]+Math.ceil(WEAPONS[i].reserve*.3));
-    p.bombs=Math.min(6,p.bombs+(s.waveNum%2?1:0));
+    p.bombs=Math.max(p.bombs,Math.min(6,p.bombs+(s.waveNum%2?1:0))); // nie zabiera bombek zebranych ponad 6
   }
   offerPerks(w);
 }
 
 function advance(w:World){
   const s=w.s, L=LEVELS[s.level];
+  for(const p of s.players) p.shield=Math.max(p.shield,3*perkCount(p,'lid')); // Pokrywka od Gara
   if(s.mode==='bossrush'){
     if(w.bossIdx>=BOSS_ORDER.length){ s.phase='win'; emit(w,{k:'win'}); return; }
     const t=BOSS_ORDER[w.bossIdx];
@@ -142,7 +143,7 @@ function stepWorldObjects(w:World,dt:number){
     u.t+=dt; u.z-=(u.t>.3?4:0)*dt;
     for(const p of s.players){
       if(!p.alive||u.t<0) continue;
-      const d=Math.hypot(p.x-u.x,p.z-u.z), mag=3.2*(1+.25*(p.up.magnet|0));
+      const d=Math.hypot(p.x-u.x,p.z-u.z), mag=3.2*(1+.25*(p.up.magnet|0))+3*perkCount(p,'magnet');
       if(d<mag){ u.x+=(p.x-u.x)*dt*7; u.z+=(p.z-u.z)*dt*7; }
       if(d<1.3){
         u.t=99;

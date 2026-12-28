@@ -36,7 +36,7 @@ export function makeApi(store:Store, live:Live){
   const tick=()=>{ const now=Date.now(), month=new Date(now).toISOString().slice(0,7), h=store.kv.hours?.month===month?store.kv.hours:{month,ms:0,since:ticked}; const next={...h,ms:h.ms+now-ticked}; ticked=now; return store.setKV('hours',next).catch(e=>console.error(e.message)); };
   setInterval(tick,600_000).unref();
   process.once('SIGTERM',()=>{ Promise.all([tick(),store.setKV('days',days),store.setKV('counters',counters)]).finally(()=>process.exit(0)); setTimeout(()=>process.exit(0),4000); });
-  const body=(req:IncomingMessage)=>new Promise<any>((res,rej)=>{ let s=''; req.on('data',c=>{ s+=c; if(s.length>60_000){ rej(new Error('Za duże dane')); req.destroy(); } }); req.on('end',()=>{ try{ const o=JSON.parse(s||'{}'); res(o&&typeof o==='object'?o:{}); }catch{ rej(new Error('Zły format')); } }); req.on('error',rej); });
+  const body=(req:IncomingMessage,max=60_000)=>new Promise<any>((res,rej)=>{ let s=''; req.on('data',c=>{ s+=c; if(s.length>max){ rej(new Error('Za duże dane')); req.destroy(); } }); req.on('end',()=>{ try{ const o=JSON.parse(s||'{}'); res(o&&typeof o==='object'?o:{}); }catch{ rej(new Error('Zły format')); } }); req.on('error',rej); });
   const userOf=(req:IncomingMessage):User|undefined=>{ const t=(req.headers.authorization||'').replace(/^Bearer /,''); if(!t) return; const h=sha(t); for(const u of store.users.values()) if(u.tokens.includes(h)&&!u.banned) return u; };
   const cleanSave=(s:any)=>s&&typeof s==='object'&&!Array.isArray(s)&&JSON.stringify(s).length<30_000?{...s,settings:undefined}:null;
   const takeGift=async(u:User)=>{ const gift=u.gift||0, msg=u.msg||''; if(gift||msg){ u.gift=0; u.msg=''; await store.saveUser(u); } return {gift,msg}; };
@@ -124,6 +124,36 @@ export function makeApi(store:Store, live:Live){
     for(const o of store.users.values()) if(o.friends?.includes(key)||o.requests?.includes(key)){ o.friends=without(o.friends,key); o.requests=without(o.requests,key); await store.saveUser(o); }
   }
 
+  /** Przywraca kopię z panelu. Niczego nie kasuje; istniejące konta zachowują obecne hasło. */
+  async function restore(d:any):Promise<[number,unknown]>{
+    if(!d||!Array.isArray(d.users)||!d.kv||typeof d.kv!=='object') return [400,{error:'To nie jest plik kopii z tego panelu.'}];
+    const keys=(l:unknown)=>Array.isArray(l)?l.filter((x):x is string=>typeof x==='string').slice(0,60):[];
+    let updated=0, created=0, noPass=0;
+    for(const x of d.users){
+      if(!x||typeof x.nick!=='string'||!/^[\p{L}\p{N} _-]{3,14}$/u.test(x.nick)) continue;
+      const key=x.nick.toLocaleLowerCase('pl'), old=store.users.get(key);
+      const u:User={key,nick:x.nick,salt:old?.salt||'',hash:old?.hash||'',tokens:old?.tokens||[],push:old?.push,created:+x.created||Date.now(),seen:+x.seen||Date.now(),
+        save:cleanSave(x.save),rev:Math.max(old?.rev||0,+x.rev||0)+1,banned:!!x.banned,gift:+x.gift||0,msg:String(x.msg||'').slice(0,600),friends:keys(x.friends),requests:keys(x.requests)};
+      if(!old){
+        if(/^[0-9a-f]{32}$/.test(x.salt)&&/^[0-9a-f]{64}$/.test(x.hash)){ u.salt=x.salt; u.hash=x.hash; }
+        else { await setPassword(u,randomBytes(24).toString('hex')); noPass++; }
+      }
+      await store.saveUser(u); if(old) updated++; else created++;
+    }
+    const kv=d.kv;
+    if(Array.isArray(kv.links)) await store.setKV('links',cleanLinks(kv.links));
+    if(typeof kv.news==='string') await store.setKV('news',kv.news.slice(0,200));
+    if(Array.isArray(kv.scores)) await store.setKV('scores',kv.scores.slice(0,200));
+    if(Array.isArray(kv.feedback)) await store.setKV('feedback',kv.feedback.slice(0,200));
+    if(typeof kv.regOff==='boolean') await store.setKV('regOff',kv.regOff);
+    if(kv.event&&+kv.event.until>Date.now()) await store.setKV('event',{mult:Math.min(5,+kv.event.mult||1),until:+kv.event.until});
+    if(kv.daily?.day===dayKey()&&Array.isArray(kv.daily.list)) await store.setKV('daily',kv.daily); // stara tablica przyznałaby koronę drugi raz
+    for(const k of ['visits','games'] as const) counters[k]=Math.max(counters[k],+kv.counters?.[k]||0);
+    for(const [day,v] of Object.entries<any>(kv.days||{})) if(/^\d{4}-\d\d-\d\d$/.test(day)&&!days[day]) days[day]={visits:+v.visits||0,games:+v.games||0,reg:+v.reg||0};
+    await store.setKV('counters',counters); await store.setKV('days',days);
+    return [200,{updated,created,noPass}];
+  }
+
   async function route(req:IncomingMessage,url:string):Promise<[number,unknown]>{
     const ip=String(req.headers['cf-connecting-ip']||req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();
     if(url==='/api/public') return [200,{links:store.kv.links||[],news:store.kv.news||'',champ:daily().champ?.name||'',bonus:bonus()}];
@@ -142,10 +172,11 @@ export function makeApi(store:Store, live:Live){
           feedback:store.kv.feedback||[], days, uptime:Date.now()-started, hours:{ms:(store.kv.hours?.month===new Date().toISOString().slice(0,7)?store.kv.hours.ms:0)+Date.now()-ticked,since:store.kv.hours?.since||started}, memory:Math.round(process.memoryUsage().rss/1048576),
           users:list.sort((a,b)=>b.seen-a.seen).slice(0,500).map(u=>({key:u.key,nick:u.nick,created:u.created,seen:u.seen,banned:!!u.banned,scales:Math.max(0,(u.save?.scales||0)+(u.gift||0)),kills:u.save?.stats?.kills||0,games:u.save?.stats?.games||0}))}];
       }
-      if(url==='/api/owner/export') { const {vapid:_,...kv}=store.kv; return [200,{at:new Date().toISOString(),kv,users:[...store.users.values()].map(({salt,hash,tokens,push,...u})=>u)}]; }
+      if(url==='/api/owner/export') { const {vapid:_,...kv}=store.kv; return [200,{at:new Date().toISOString(),kv,users:[...store.users.values()].map(({tokens,push,...u})=>u)}]; } // z hasłami w postaci skrótów, żeby dało się przywrócić konta
       if(url.startsWith('/api/owner/player/')){ const u=store.users.get(url.slice('/api/owner/player/'.length)); if(!u) return [404,{error:'Nie ma takiego konta.'}]; const s:any=u.save||{};
         return [200,{nick:u.nick,level:(s.level||0)+1,rebirth:s.rebirth||0,scales:s.scales||0,bikes:(s.bikes||[0]).length,weapons:(s.weapons||[0,1]).length,stats:s.stats||{},ach:s.ach||[],friends:friendsOf(u).map(f=>f.nick)}]; }
       if(req.method!=='POST') return [405,{error:'POST'}];
+      if(url==='/api/owner/import') return restore((await body(req,8_000_000)).backup);
       const b=await body(req), u=store.users.get(String(b.key||''));
       switch(b.do){
         case 'links': await store.setKV('links',cleanLinks(b.links)); break;

@@ -102,6 +102,13 @@ export const PERKS = [
   {id:'thorns', name:'Kolczasta Rama', desc:'Karpie, które cię dotkną, obrywają 80 obrażeń'},
   {id:'combo', name:'Kolędnik', desc:'Combo trwa o 60% dłużej'},
   {id:'vhunter', name:'Łowca Busów', desc:'+40% obrażeń w pojazdy i bossów'},
+  {id:'lid', name:'Pokrywka od Gara', desc:'Każda nowa fala zaczyna się od 3 s tarczy'},
+  {id:'bombs', name:'Bombka Babci', desc:'+35% obrażeń bombek i większy wybuch'},
+  {id:'wallet', name:'Karpiowy Portfel', desc:'+25% łusek za karpie'},
+  {id:'turbo', name:'Kompot z Suszu', desc:'Szarża kosztuje 15% mniej i taranuje mocniej'},
+  {id:'magnet', name:'Magnes z Lodówki', desc:'Znajdźki same lecą do ciebie z daleka'},
+  {id:'reload', name:'Zwinne Łapki', desc:'15% szybsze przeładowanie'},
+  {id:'rage', name:'Złość Zbyszka', desc:'+35% obrażeń, gdy masz mało zdrowia'},
 ];
 
 export const ACHIEVEMENTS = [

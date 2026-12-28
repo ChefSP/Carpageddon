@@ -1,6 +1,6 @@
 import { DASH, WEAPONS, BIKES, ENEMIES, BOSSES, VEHICLES, ROAD_HALF, Z_MIN, Z_MAX, DASH_OVER } from '../data';
 import type { Input, Player } from '../types';
-import { World, clamp, rand, emit, perkCount, magSize, damageEnemy, damageVehicle, damageBoss, explode, spawnEnemy } from './core';
+import { World, clamp, rand, emit, perkCount, dashCost, magSize, damageEnemy, damageVehicle, damageBoss, explode, spawnEnemy } from './core';
 
 /** Fizyka motocykla — wspólna dla serwera i predykcji po stronie klienta. */
 export function moveBike(p:Player,i:Input,dt:number){
@@ -17,8 +17,8 @@ export function moveBike(p:Player,i:Input,dt:number){
   if(p.z<Z_MIN){p.z=Z_MIN;p.vz=0;} // przód: zamiast twardej ściany motocykl po szarży sprężyście wraca na limit
   if(p.z>Z_MAX){ p.vz=Math.min(p.vz,0); if(p.dashT<=0){ p.z=Z_MAX+(p.z-Z_MAX)*Math.exp(-dt*2.2); if(p.z-Z_MAX<.05) p.z=Z_MAX; } }
   // SZARŻA: krótki zryw w kierunku jazdy (bez kierunku — do przodu); odpala się na naciśnięcie, nie na trzymanie
-  if(i.boost && !p.dashHeld && p.alive && p.dashT<=0 && p.boost>=DASH.cost){
-    const l=Math.hypot(sx,sz); p.dashX=l?sx/l:0; p.dashZ=l?sz/l:1; p.dashT=DASH.time; p.boost-=DASH.cost;
+  if(i.boost && !p.dashHeld && p.alive && p.dashT<=0 && p.boost>=dashCost(p)){
+    const l=Math.hypot(sx,sz); p.dashX=l?sx/l:0; p.dashZ=l?sz/l:1; p.dashT=DASH.time; p.boost-=dashCost(p);
   }
   p.dashHeld=i.boost;
   p.boost=clamp(p.boost+DASH.regen*dt,0,p.boostMax);
@@ -57,7 +57,7 @@ export function stepPlayer(w:World,p:Player,i:Input,dt:number){
   const startReload=()=>{
     if(p.reloadT>0||p.mag[p.weapon]>=magSize(p,p.weapon)) return;
     if(p.res[p.weapon]<=0){ if(p.mag[p.weapon]<=0){ p.weapon=0; emit(w,{k:'msg',s:'Brak amunicji — pistolet!',p:p.id}); } return; }
-    p.reloadT=def.reload*(1-.08*(p.up.reload|0)); emit(w,{k:'reload',p:p.id});
+    p.reloadT=def.reload*(1-.08*(p.up.reload|0))*Math.pow(.85,perkCount(p,'reload')); emit(w,{k:'reload',p:p.id});
   };
   if(i.reload) startReload();
   p.fireT-=dt;
@@ -77,7 +77,7 @@ export function stepPlayer(w:World,p:Player,i:Input,dt:number){
   if(i.bomb && p.bombs>0 && p.bombT<=0){
     p.bombs--; p.bombT=.8;
     const dx=i.ax-p.x, dz=i.az-p.z, d=clamp(Math.hypot(dx,dz),4,26), l=Math.hypot(dx,dz)||1, T=.85, g=22;
-    w.s.bullets.push({id:w.nextId++,kind:'bombka',x:p.x,y:1.6,z:p.z,vx:dx/l*d/T,vy:(0.5*g*T*T-1.6)/T,vz:dz/l*d/T,life:2.5,owner:p.id,dmg:260,splash:6.5,pierce:0,hit:[],grav:g,color:0xff2a55});
+    w.s.bullets.push({id:w.nextId++,kind:'bombka',x:p.x,y:1.6,z:p.z,vx:dx/l*d/T,vy:(0.5*g*T*T-1.6)/T,vz:dz/l*d/T,life:2.5,owner:p.id,dmg:260*(1+.35*perkCount(p,'bombs'))*(p.hp<p.maxHp*.35?1+.35*perkCount(p,'rage'):1),splash:6.5*(1+.15*perkCount(p,'bombs')),pierce:0,hit:[],grav:g,color:0xff2a55});
     emit(w,{k:'throw',x:p.x,y:1,z:p.z,p:p.id});
   }
 }
@@ -93,13 +93,13 @@ export function summonStrong(w:World,force=false){
 
 /** Taran: każdy cel obrywa tylko raz na szarżę. */
 function ram(w:World,p:Player,k=1){
-  const m=damageMult(p)*k;
+  const m=damageMult(p)*k*(1+.25*perkCount(p,'turbo'));
   for(const e of [...w.s.enemies]) if(!p.ram.includes(e.id) && Math.hypot(e.x-p.x,e.z-p.z)<ENEMIES[e.type].r+1.4 && e.y<p.y+4){ p.ram.push(e.id); e.vx+=(e.x-p.x)*6; e.vy+=8; damageEnemy(w,e,DASH.enemy*m,p.id); }
   for(const v of w.s.vehicles){ const d=VEHICLES[v.type]; if(!p.ram.includes(v.id) && Math.abs(v.x-p.x)<d.w/2+1 && Math.abs(v.z-p.z)<d.l/2+1.2){ p.ram.push(v.id); damageVehicle(w,v,DASH.vehicle*m,p.id); emit(w,{k:'crash',x:p.x,y:1,z:p.z}); } }
   const b=w.s.boss; if(b && !p.ram.includes(b.id) && Math.hypot(b.x-p.x,b.z-p.z)<BOSSES[b.type].r+1.2){ p.ram.push(b.id); damageBoss(w,DASH.boss*m,p.id); }
 }
 
-export function damageMult(p:Player){ return (1+.08*(p.up.damage|0))*(1+.2*perkCount(p,'dmg'))*(p.quad>0?4:1); }
+export function damageMult(p:Player){ return (1+.08*(p.up.damage|0))*(1+.2*perkCount(p,'dmg'))*(p.quad>0?4:1)*(p.hp<p.maxHp*.35?1+.35*perkCount(p,'rage'):1); }
 
 function fire(w:World,p:Player){
   const d=WEAPONS[p.weapon];

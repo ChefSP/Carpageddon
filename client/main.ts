@@ -1,3 +1,4 @@
+import { dashCost } from '../shared/sim/core';
 import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost, HATS, SKINS, PAINTS as COLORS, TONES, CURSES, curseBonus, EMOTES, type Cosmetic } from '../shared/data';
 import { emptyInput, type Input, type State, type Ev, type Mode, type S2C, type RoomInfo, type Score } from '../shared/types';
 import { WAVES_PER_LEVEL } from '../shared/sim/step';
@@ -530,7 +531,7 @@ function renderOverlay(){
       <button data-act="brag">📣 Pochwal się wynikiem</button><button data-act="quit">Do menu</button></div>`;
   } else if(paused&&pauseSettings) menu.innerHTML=`<div class="modal tall"><h2>USTAWIENIA</h2>${settingsHtml()}<div class="row" style="justify-content:center;margin-top:16px"><button class="primary" data-act="pback">← Wróć</button></div></div>`;
   else if(paused) menu.innerHTML=`<div class="modal"><h2>PAUZA</h2>${session!.online?'<p>W multiplayerze gra toczy się dalej!</p>':''}<p style="line-height:2">${controls}</p>
-    ${p?.perks.length?`<p>Bonusy: ${p.perks.map(id=>PERKS.find(x=>x.id===id)!.name).join(', ')}</p>`:''}
+    ${p?.perks.length?`<p><span>Bonusy:</span> ${[...new Set(p.perks)].map(id=>`<span>${PERKS.find(x=>x.id===id)!.name}</span> ×${p.perks.filter(x=>x===id).length}`).join(', ')}</p>`:''}
     <button class="primary" data-act="resume">Wracam na drogę</button><button data-act="psettings">⚙ Ustawienia</button>${session!.online?'':'<button data-act="photo">📷 Tryb foto</button>'}<button data-act="quit">Wyjdź do menu (łupy zostają)</button></div>`;
   else menu.innerHTML='';
 }
@@ -618,7 +619,7 @@ function hud(s:State,dt:number){
   $('#wave').textContent=s.phase==='boss'?'BOSS':s.mode==='campaign'?`FALA ${Math.max(1,s.wave)}/${WAVES_PER_LEVEL}`:`FALA ${Math.max(1,s.waveNum)}`;
   $('#killc').textContent=`Pokonane karpie: ${p.kills}${s.players.length>1?` (ekipa: ${s.totalKills})`:''}`;
   $('#score').textContent=p.score.toLocaleString('pl-PL'); $('#combo').textContent=p.combo>1?`COMBO ×${p.combo}`:''; $('#scalesc').textContent=`🐟 +${p.scales}`;
-  $('#hpt').textContent=`${Math.ceil(p.hp)}/${p.maxHp}`; setW($('#hp'),p.hp/p.maxHp); $('.bar.hp').classList.toggle('low',p.hp<p.maxHp*.3); setW($('#nitro'),p.boost/p.boostMax); $('.bar.nitro').classList.toggle('ready',p.boost>=DASH.cost);
+  $('#hpt').textContent=`${Math.ceil(p.hp)}/${p.maxHp}`; setW($('#hp'),p.hp/p.maxHp); $('.bar.hp').classList.toggle('low',p.hp<p.maxHp*.3); setW($('#nitro'),p.boost/p.boostMax); $('.bar.nitro').classList.toggle('ready',p.boost>=dashCost(p));
   // czerwony ekran poniżej 35% HP — im mniej życia, tym mocniej
   const hpK=p.hp/p.maxHp, low=p.alive&&hpK<.35&&s.phase!=='over', lh=$('#lowhp');
   lh.classList.toggle('on',low); lh.style.opacity=low?String(Math.min(1,.45+(.35-hpK)*2)):'0';
@@ -637,7 +638,7 @@ function hud(s:State,dt:number){
   if(!p.alive) dn.textContent=p.lives>0?'Leżysz… sianko pod obrusem zaraz cię postawi.':s.players.length<2?'Koniec jazdy…':`Leżysz! Kolega musi podjechać (${Math.round(p.revive*100)}%).`;
   // karty bonusów
   const perks=$('#perks'), key=p.offer.join(); perks.classList.toggle('hidden',!p.offer.length);
-  if(key!==shownPerks){ shownPerks=key; perks.innerHTML=key?`<div class="row">${p.offer.map((id,i)=>{ const k=PERKS.find(x=>x.id===id)!; return `<div class="card" data-perk="${id}"><h3><kbd>${i+1}</kbd> ${k.name}</h3><p>${k.desc}</p></div>`; }).join('')}</div>`:''; }
+  if(key!==shownPerks){ shownPerks=key; perks.innerHTML=key?`<div class="row">${p.offer.map((id,i)=>{ const k=PERKS.find(x=>x.id===id)!; return `<div class="card" data-perk="${id}"><h3><kbd>${i+1}</kbd> ${k.name}</h3><p>${k.desc}</p>${p.perks.includes(id)?`<p class="money">masz już ×${p.perks.filter(x=>x===id).length}</p>`:''}</div>`; }).join('')}</div>`:''; }
   // nicki, liczby obrażeń, strzałki do zagrożeń poza ekranem
   const lab=$('#labels');
   lab.querySelectorAll('.tag,.arrow').forEach(e=>e.remove());

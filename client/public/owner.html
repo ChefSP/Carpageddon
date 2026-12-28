@@ -17,7 +17,9 @@ select,input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px s
 <h2>Zgłoszenia od graczy <span id="fbn"></span></h2><div id="feedback"></div>
 <h2>Ogłoszenie w menu gry</h2><div class="row"><input id="news" maxlength="200" style="flex:1" placeholder="np. Nowa aktualizacja!"><button id="saveNews">Zapisz</button><button id="delNews">Usuń</button></div>
 <h2>Wydarzenie: więcej łusek</h2><div class="row"><select id="mult"><option value="2">×2</option><option value="3">×3</option><option value="5">×5</option></select><input id="hours" type="number" min="1" max="720" value="24" style="width:90px"><select id="unit"><option value="1">godzin</option><option value="24">dni</option></select> <button id="startEvent">Włącz</button><button id="stopEvent">Wyłącz</button></div><p id="eventInfo"></p>
-<h2>Wszyscy gracze</h2><div class="row"><button id="giftAll">Łuski dla wszystkich kont</button><button id="msgAll">Wiadomość do wszystkich</button><button id="reg"></button><button id="export">Pobierz kopię danych</button></div>
+<h2>Wszyscy gracze</h2><div class="row"><button id="giftAll">Łuski dla wszystkich kont</button><button id="msgAll">Wiadomość do wszystkich</button><button id="reg"></button><button id="export">Pobierz kopię danych</button><button id="import">Wgraj kopię</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+<p style="opacity:.75">„Zablokuj nowe konta” wstrzymuje tylko zakładanie nowych. Istniejące konta logują się normalnie, goście dalej grają, nic się nie kasuje.<br>
+Plik kopii trzymaj dla siebie (są w nim dane graczy i zaszyfrowane hasła). Nie wrzucaj go na GitHuba.</p><p id="importInfo"></p>
 <h2>Twoje linki w menu gry</h2><div id="links"></div><div class="row"><button id="addLink">+ Dodaj link</button><button id="saveLinks">Zapisz linki</button></div>
 <h2>Pokoje teraz</h2><div class="wrap"><table id="rooms"></table></div>
 <h2>Konta</h2><div class="row"><input id="find" placeholder="Szukaj po nicku"><select id="sort"><option value="seen">Ostatnio aktywni</option><option value="created">Najnowsi</option><option value="scales">Najwięcej łusek</option><option value="kills">Najwięcej karpi</option><option value="games">Najwięcej gier</option></select></div><pre id="info" hidden></pre><div class="wrap"><table id="users"></table></div>
@@ -42,7 +44,7 @@ async function load(){const d=await api('overview');$('#app').hidden=false;$('#l
  $('#fbn').textContent='('+d.feedback.length+')';$('#feedback').replaceChildren(...(d.feedback.length?d.feedback.map(f=>{const x=el('pre');x.textContent=({bug:'🐞 Błąd',idea:'💡 Pomysł',other:'✉ Inne'})[f.type]+' · '+f.nick+' · '+new Date(f.at).toLocaleString('pl-PL')+(f.contact?' · kontakt: '+f.contact:'')+'\n'+f.text+'\n'+f.info+'\n';x.append(el('button','Usuń',()=>act({do:'delFeedback',id:f.id})));return x}):[el('p','Nic nowego.')]));
  $('#rooms').replaceChildren(row(['Kod','Gracze','Stan','Typ',''],true),...d.rooms.map(r=>row([r.code,r.players.join(', '),r.playing?'gra':'poczekalnia',r.isPublic?'publiczny':'prywatny',el('button','Zamknij',()=>{if(confirm('Zamknąć pokój '+r.code+'?'))act({do:'closeRoom',code:r.code})})])));
  $('#eventInfo').textContent=d.bonus?'Trwa: łuski ×'+d.bonus.mult+', zostało '+left(d.bonus.until-Date.now()):'Brak wydarzenia.';
- $('#reg').textContent=d.regOff?'Włącz rejestrację (teraz wyłączona)':'Wyłącz rejestrację';
+ $('#reg').textContent=d.regOff?'Odblokuj nowe konta (teraz zablokowane)':'Zablokuj nowe konta';
  $('#champ').textContent='Mistrz z wczoraj: '+(d.champ||'brak');
  $('#daily').replaceChildren(row(['Nick','Punkty'],true),...d.daily.map(x=>row([x.name,x.score])));
  const day=ms=>new Date(ms).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'});
@@ -66,6 +68,14 @@ $('#delNews').onclick=()=>{$('#news').value='';act({do:'news',news:''})};
 $('#find').oninput=users;$('#sort').onchange=users;
 $('#reg').onclick=()=>act({do:'registration'});
 $('#clearDaily').onclick=()=>{if(confirm('Wyczyścić dzisiejsze wyniki?'))act({do:'clearDaily'})};
+$('#import').onclick=()=>$('#importFile').click();
+$('#importFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
+ try{const backup=JSON.parse(await file.text());if(!Array.isArray(backup.users))throw new Error('To nie jest plik kopii z tego panelu.');
+  if(!confirm('Przywrócić kopię z '+String(backup.at||'?').slice(0,10)+' ('+backup.users.length+' kont)?\nPostęp tych kont wróci do stanu z kopii. Najpierw pobiorę kopię obecnego stanu.'))return;
+  await $('#export').onclick();$('#importInfo').textContent='Przywracam…';
+  const r=await api('import',{backup});await load();
+  $('#importInfo').textContent='Gotowe. Przywrócone konta: '+r.updated+', odtworzone usunięte: '+r.created+(r.noPass?'. '+r.noPass+' z nich nie ma hasła (stara kopia) — nadaj je przyciskiem „Nowe hasło”.':'.')}
+ catch(x){$('#importInfo').textContent='';$('#err').textContent=x.message}};
 $('#export').onclick=async()=>{try{const d=await api('export');const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='carpageddon-kopia-'+d.at.slice(0,10)+'.json';a.click()}catch(e){$('#err').textContent=e.message}};
 $('#login').onsubmit=e=>{e.preventDefault();key=$('#pw').value;load().then(()=>setInterval(()=>{if(!document.hidden&&Date.now()-touched<6e5)load().catch(()=>{})},60000)).catch(x=>$('#err').textContent=x.message)};
 $('#saveNews').onclick=()=>act({do:'news',news:$('#news').value});

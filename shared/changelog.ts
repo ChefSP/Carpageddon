@@ -1,5 +1,6 @@
 // Nowe wpisy dopisuj na górze. Pierwszy wpis = aktualna wersja gry.
 export const CHANGELOG:{v:string;date:string;title:string;items:string[]}[]=[
+  {v:'1.10',date:'28.12.2026',title:'Więcej boostów',items:['Nowe boosty po fali','Własne modele 3D w folderze gry','Przywracanie kopii danych w panelu']},
   {v:'1.9',date:'28.12.2026',title:'Więcej ekipy',items:['Znajomi, zaproszenia i wyniki na WhatsAppie','Samouczek przy pierwszej grze','Licznik czasu do końca wydarzenia','Profil i nowe opcje konta','Gra nie budzi serwera, kiedy nic nie robisz']},
   {v:'1.8',date:'28.12.2026',title:'Kontakt i zgłoszenia',items:['Zgłaszanie błędów i pomysłów prosto z menu','Nowe napisy końcowe','Gra przygotowana pod wyszukiwarkę Google']},
   {v:'1.7',date:'27.12.2026',title:'Zanim ruszysz',items:['Animacja logo studia i komiks o tym, skąd karpie na drogach','Języki: polski, angielski, niemiecki i ukraiński','Ustawienia dostępne w pauzie','Tryb foto (w grze solo, z pauzy)','Powiadomienia: zaproszenia, ogłoszenia, korona','Ruch asfaltu domyślnie zawsze włączony','Zestawy bez obręczy na kasku i owalu pod motorem']},
