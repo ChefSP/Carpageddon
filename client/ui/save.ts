@@ -1,10 +1,10 @@
 import { ACHIEVEMENTS, BIKES, PAINTS, TONES, type Stats, type Upgrades } from '../../shared/data';
 import type { Loadout, Score } from '../../shared/types';
 
-export interface Save { name:string; scales:number; bike:number; color:number; bikes:number[]; weapons:number[]; upgrades:Upgrades; stats:Stats; ach:string[]; level:number; scores:Score[]; secrets:string[]; rebirth:number; rebirthKing:number; hat:string; suit:number; helm:number; tone:number; curses:string[];
+export interface Save { name:string; scales:number; bike:number; color:number; bikes:number[]; weapons:number[]; upgrades:Upgrades; stats:Stats; ach:string[]; level:number; scores:Score[]; secrets:string[]; rebirth:number; rebirthKing:number; hat:string; suit:number; helm:number; tone:number; curses:string[]; missions:{day:string;prog:number[]};
   settings:{music:number;sfx:number;quality:'low'|'medium'|'high';shake:boolean;numbers:boolean;roadMode:'front'|'always'|'never';roadV?:number}; }
 const KEY='carpageddon.save.v1';
-const fresh=():Save=>({name:'Zbyszek',scales:0,bike:0,color:PAINTS[0],bikes:[0],weapons:[0,1],upgrades:{},stats:{kills:0,vehicles:0,bosses:0,bestCombo:0,gold:0,king:0,games:0},ach:[],level:0,scores:[],secrets:[],rebirth:0,rebirthKing:0,hat:'auto',suit:-1,helm:-1,tone:TONES[0],curses:[],settings:{music:.45,sfx:.7,quality:'high',shake:true,numbers:true,roadMode:'always',roadV:1}});
+const fresh=():Save=>({name:'Zbyszek',scales:0,bike:0,color:PAINTS[0],bikes:[0],weapons:[0,1],upgrades:{},stats:{kills:0,vehicles:0,bosses:0,bestCombo:0,gold:0,king:0,games:0},ach:[],level:0,scores:[],secrets:[],rebirth:0,rebirthKing:0,hat:'auto',suit:-1,helm:-1,tone:TONES[0],curses:[],missions:{day:'',prog:[]},settings:{music:.45,sfx:.7,quality:'high',shake:true,numbers:true,roadMode:'always',roadV:1}});
 export function loadSave():Save{
   const d=fresh();
   try{ const s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s&&typeof s==='object'){ const out={...d,...s,stats:{...d.stats,...s.stats},settings:{...d.settings,...s.settings}}; if(!BIKES[out.bike]) out.bike=0; if(!s.settings?.roadV) out.settings.roadMode='always'; return out; } }catch{}
@@ -21,8 +21,8 @@ export const loadout=(s:Save):Loadout=>({name:s.name,bike:s.bike,color:s.color,u
 export const canRebirth=(s:Save)=>s.stats.king>s.rebirthKing&&s.rebirth<10;
 export function rebirth(s:Save){
   if(!canRebirth(s)) return false;
-  const {name,color,hat,suit,helm,tone,stats,ach,scores,secrets}=s, next=s.rebirth+1;
-  applySave(s,{name,color,hat,suit,helm,tone,stats,ach,scores,secrets,rebirth:next,rebirthKing:stats.king}); return true;
+  const {name,color,hat,suit,helm,tone,stats,ach,scores,secrets,missions}=s, next=s.rebirth+1;
+  applySave(s,{name,color,hat,suit,helm,tone,stats,ach,scores,secrets,missions,rebirth:next,rebirthKing:stats.king}); return true;
 }
 /** Zaczyna wszystko od zera (zostaje tylko nick i ustawienia urządzenia). */
 export function restart(s:Save){ applySave(s,{name:s.name}); }

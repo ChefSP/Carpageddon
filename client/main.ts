@@ -1,5 +1,6 @@
+import { dailyMissions, advanceMission, type MissionId } from '../shared/missions';
 import { dashCost } from '../shared/sim/core';
-import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost, HATS, SKINS, PAINTS as COLORS, TONES, CURSES, curseBonus, EMOTES, type Cosmetic } from '../shared/data';
+import { GAS, DASH, LEVELS, WEAPONS, BIKES, PAINTS, UPGRADES, PERKS, RARES, SKIP_SCALES, BOSSES, ENEMIES, ACHIEVEMENTS, upgradeCost, HATS, SKINS, PAINTS as COLORS, TONES, CURSES, curseBonus, EMOTES, type Cosmetic } from '../shared/data';
 import { emptyInput, type Input, type State, type Ev, type Mode, type S2C, type RoomInfo, type Score } from '../shared/types';
 import { WAVES_PER_LEVEL } from '../shared/sim/step';
 import { GameView } from './render/view';
@@ -58,7 +59,8 @@ addEventListener('keydown',e=>{
     const p=lastState?.players.find(p=>p.id===session!.you);
     const n=+e.code.replace('Digit','');
     if(p&&e.code.startsWith('Digit')){
-      if(p.offer.length&&n>=1&&n<=3) session.perk(p.offer[n-1]);
+      if(p.offer.length&&n>=1&&n<=p.offer.length) session.perk(p.offer[n-1]);
+      else if(p.offer.length&&n===4&&isRare(p.offer)) session.perk('skip');
       else if(p.weapons.includes(n-1)) weapon=n-1;
     }
     if(p&&(e.code==='KeyQ'||e.code==='KeyE')) cycle(p.weapons,e.code==='KeyE'?1:-1);
@@ -149,9 +151,9 @@ async function loadFriends(action?:{do:string;nick:string}){
 }
 setInterval(()=>{ if(screen==='friends'&&!session&&!idle()) loadFriends(); },8000);
 function friendsHtml(){
-  if(!account.nick) return `<div class="screen">${header('ZNAJOMI')}<div class="body"><p class="big">Znajomi działają na kontach.</p><p>Załóż konto albo się zaloguj, żeby dodawać graczy po nicku.</p><div class="row"><button class="primary" data-go="account">👤 Konto</button></div></div></div>`;
+  if(!account.nick) return `<div class="screen">${header('ZNAJOMI','team')}<div class="body"><p class="big">Znajomi działają na kontach.</p><p>Załóż konto albo się zaloguj, żeby dodawać graczy po nicku.</p><div class="row"><button class="primary" data-go="account">👤 Konto</button></div></div></div>`;
   const F=friendsData;
-  return `<div class="screen">${header('ZNAJOMI')}<div class="body"><p class="money">${esc(friendsMsg)}</p><p class="err">${esc(netError)}</p>
+  return `<div class="screen">${header('ZNAJOMI','team')}<div class="body"><p class="money">${esc(friendsMsg)}</p><p class="err">${esc(netError)}</p>
     <div class="row"><input type="text" id="fnick" maxlength="14" placeholder="Nick kolegi"><button class="primary" data-act="friendadd">Zaproś</button><button data-act="invitegame">📨 Zaproś przez WhatsApp lub link</button></div>
     ${F?.requests.length?`<h4>Zaproszenia</h4><table>${F.requests.map(n=>`<tr><td>${esc(n)}</td><td><button data-fr="accept" data-nick="${esc(n)}">✓ Przyjmij</button> <button data-fr="decline" data-nick="${esc(n)}">✕</button></td></tr>`).join('')}</table>`:''}
     <h4>Twoi znajomi</h4>${!F?'<p>Łączenie…</p>':!F.friends.length?'<p style="opacity:.7">Jeszcze nikogo. Wpisz nick kolegi (musi mieć konto).</p>':`<table><tr><th>Gracz</th><th>Teraz</th><th>Dzisiejsze wyzwanie</th><th></th></tr>${F.friends.map(f=>`<tr><td><i class="on-dot ${f.online?'on':''}"></i>${f.nick===account.champ?'👑 ':''}${esc(f.nick)}</td>
@@ -214,12 +216,13 @@ const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==
 const seenIosHint=()=>{ try{ return !!localStorage.getItem('carp.iosHint'); }catch{ return false; } };
 // przycisk tylko wtedy, gdy da się zainstalować (po instalacji przeglądarka przestaje to zgłaszać)
 const canInstall=()=>!standalone&&(!!installPrompt||(isIOS&&!seenIosHint()));
-const refreshMain=()=>{ if(screen==='main'&&!session) render(); };
+const refreshMain=()=>{ if((screen==='main'||screen==='more')&&!session) render(); };
 addEventListener('beforeinstallprompt',(e:Event)=>{ e.preventDefault(); installPrompt=e; refreshMain(); });
 addEventListener('appinstalled',()=>{ installPrompt=null; refreshMain(); });
 if(import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(()=>{});
 function show(name:string){ if(name==='changelog'){ try{ localStorage.setItem('carp.seen',CHANGELOG[0].v); }catch{} } screen=name; netError=''; render(); if(name==='leaderboard') fetchScores(); if(name==='multiplayer') connectAndList(); if(name==='daily') loadDaily(); if(name==='friends'){ friendsMsg=''; friendsData=null; loadFriends(); } }
 const header=(title:string,back='main',extra='')=>`<header><button data-go="${back}">← Wróć</button><h2>${title}</h2><div>${extra||`<span class="money">🐟 ${save.scales} łusek</span>`}</div></header>`;
+const tile=(go:string,title:string,desc:string)=>`<button class="tile" data-go="${go}"><b>${title}</b><span>${desc}</span></button>`;
 const modeNames:Record<Mode,string>={campaign:'Droga do Piekła',endless:'Niekończąca Wigilia',bossrush:'Parada Bossów',daily:'Wyzwanie dnia'};
 function modeCards(cur:Mode,curLevel:number,host:boolean){
   const desc:Record<Mode,string>={campaign:'Kampania: 7 lokacji, 4 bossów, ratuj Święta.',endless:'Fale bez końca. Co 5 fal boss. Bij rekordy.',bossrush:'Czterech bossów pod rząd. Tylko dla twardzieli.',daily:''};
@@ -232,7 +235,7 @@ const controls=isTouch?`<div>Lewy kciuk: jazda · SKOK i SZARŻA z prawej · str
 /* ---------- zgłoszenia od graczy ---------- */
 const fb={type:'bug',text:'',contact:'',status:'',busy:false};
 const fbInfo=()=>`v${CHANGELOG[0].v} · ${innerWidth}×${innerHeight} · ${navigator.userAgent}`.slice(0,200);
-function feedbackHtml(){ return `<div class="screen">${header('ZGŁOŚ BŁĄD LUB POMYSŁ')}<div class="body">
+function feedbackHtml(){ return `<div class="screen">${header('ZGŁOŚ BŁĄD LUB POMYSŁ','more')}<div class="body">
   <div class="row">${[['bug','🐞 Błąd'],['idea','💡 Pomysł'],['other','✉ Inne']].map(([id,n])=>`<button class="${fb.type===id?'sel':''}" data-fbtype="${id}">${n}</button>`).join('')}</div>
   <textarea id="fbtext" maxlength="1000" rows="6" placeholder="Co się stało albo co dodać?">${esc(fb.text)}</textarea>
   <div class="row"><input type="text" id="fbcontact" maxlength="80" placeholder="E-mail, jeśli chcesz odpowiedź (opcjonalnie)" value="${esc(fb.contact)}"></div>
@@ -266,14 +269,21 @@ setInterval(()=>{ const el=document.querySelector('#evtime'); if(!el) return; if
 function render(){
   if(session){ return renderOverlay(); }
   const S=save;
+  const badge=account.requests?`<span class="badge">${account.requests}</span>`:'';
+  const unseen=seenVersion()!==CHANGELOG[0].v?' <b class="dot">●</b>':'';
   if(screen==='main') menu.innerHTML=`<div class="main"><h1 class="logo" data-act="logo">CARPA&shy;GEDDON</h1><div class="sub">DROGA DO PIEKŁA</div>
-    <button class="primary" data-go="play">▶ PLAY</button><button data-go="daily">📅 WYZWANIE DNIA</button><button data-go="multiplayer">👥 MULTIPLAYER</button><button data-go="friends">🤝 ZNAJOMI${account.requests?`<span class="badge">${account.requests}</span>`:''}</button><button data-go="garage">🏍 GARAGE</button><button data-go="upgrades">🔧 UPGRADES</button><button data-go="leaderboard">🏆 LEADERBOARD</button><button data-go="settings">⚙ SETTINGS</button><button data-go="account">👤 ${account.nick?esc(account.nick):'KONTO'}</button></div>
-    <div class="extras">${backRoom()}<button class="ver" data-go="guide">📖 Poradnik</button><button class="ver" data-act="comic">📖 Komiks</button><button class="ver" data-act="credits">🎬 Twórcy</button><button class="ver" data-go="feedback">🐞 Zgłoś błąd / pomysł</button>${canInstall()?'<button class="ver" data-act="install">📲 Zainstaluj grę</button>':''}<button class="ver" data-go="changelog">📜 Co nowego · v${CHANGELOG[0].v}${seenVersion()!==CHANGELOG[0].v?' <b>●</b>':''}</button>${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
+    <button class="primary" data-go="play">▶ GRAJ</button><button data-go="garage">🏍 GARAŻ</button><button data-go="team">👥 EKIPA${badge}</button><button data-go="more">☰ WIĘCEJ${unseen}</button></div>
+    <div class="extras">${backRoom()}${missionsHtml()}${account.links.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('')}</div>
     <div class="announce">${account.news?`<div>📣 ${esc(account.news)}</div>`:''}${account.bonus&&account.bonus.until>Date.now()?`<div id="evtime">${eventText()}</div>`:''}</div>
     <div class="foot"><div class="money">🐟 ${S.scales} łusek · kierowca: ${esc(S.name)}${S.rebirth?` · ☠ ${S.rebirth}`:''}</div>${controls}</div>`;
-  else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body">${modeCards(mode,startLevel,true)}${curseHtml(save.curses,true)}
+  else if(screen==='team') menu.innerHTML=`<div class="screen">${header('EKIPA')}<div class="body"><div class="hub">
+    ${tile('multiplayer','👥 Multiplayer','Do 4 graczy: szybka gra, pokoje i kody.')}${tile('friends',`🤝 Znajomi${badge}`,'Dodawaj kolegów i dołączaj do ich pokoi.')}${tile('leaderboard','🏆 Ranking','Rekordy i statystyki.')}</div></div></div>`;
+  else if(screen==='more') menu.innerHTML=`<div class="screen">${header('WIĘCEJ')}<div class="body"><div class="hub">
+    ${tile('settings','⚙ Ustawienia','Dźwięk, grafika, język, powiadomienia.')}${tile('account',`👤 ${account.nick?esc(account.nick):'Konto'}`,'Postęp na każdym urządzeniu.')}${tile('guide','📖 Poradnik','Punkty, łuski, klątwy i reszta.')}${tile('changelog',`📜 Co nowego${unseen}`,`v${CHANGELOG[0].v}`)}${tile('feedback','🐞 Zgłoś błąd / pomysł','Pisz śmiało.')}</div>
+    <div class="row" style="margin-top:14px"><button data-act="comic">📖 Komiks</button><button data-act="credits">🎬 Twórcy</button>${canInstall()?'<button data-act="install">📲 Zainstaluj grę</button>':''}</div></div></div>`;
+  else if(screen==='play') menu.innerHTML=`<div class="screen">${header('WYBIERZ TRYB')}<div class="body"><div class="hub">${tile('daily','📅 Wyzwanie dnia','Ta sama trasa dla wszystkich. Korona dla najlepszego.')}</div>${modeCards(mode,startLevel,true)}${curseHtml(save.curses,true)}
     <div class="row" style="margin-top:20px"><button class="primary" data-act="solo" style="font-size:28px">▶ ODPAL SILNIK</button></div><p style="opacity:.8;font-size:14px;line-height:2">${controls}</p></div></div>`;
-  else if(screen==='garage') menu.innerHTML=`<div class="screen side">${header('GARAŻ')}<div class="body">
+  else if(screen==='garage') menu.innerHTML=`<div class="screen side">${header('GARAŻ')}<div class="body"><div class="row tabs"><button class="sel" data-go="garage">🏍 Motocykle i wygląd</button><button class="" data-go="upgrades">🔧 Ulepszenia i trofea</button></div>
     <h4>Motocykle</h4>${BIKES.map((b,i)=>{ const own=S.bikes.includes(i); return `<div class="card ${S.bike===i?'sel':''}" style="margin-bottom:8px"><h3>${b.name}</h3><p>${b.desc}<br>Pancerz ${b.hp} · Zwrotność ${Math.round(b.handling*100)}% · Przyspieszenie ${Math.round(b.accel*100)}%</p><button data-bike="${i}" ${!own&&S.scales<b.cost?'disabled':''}>${S.bike===i?'✓ Wybrany':own?'Wybierz':`Kup za ${b.cost}`}</button></div>`; }).join('')}
     <h4>Lakier motoru</h4>${swatches('paint',COLORS,S.color)}
     <h4>Strój kierowcy</h4>${swatches('suit',COLORS,SKINS.some(k=>k.color===S.color)?-2:S.suit,true)}
@@ -282,28 +292,28 @@ function render(){
     <h4>Zestawy (motor, strój i kask naraz)</h4><div class="row">${SKINS.map(k=>cosmeticBtn(k,S.color===k.color,`data-paint="${k.color}"`,`#${k.color.toString(16).padStart(6,'0')}`)).join('')}</div>
     <h4>Czapki</h4><div class="row">${HATS.map(h=>cosmeticBtn(h,S.hat===h.id,`data-hat="${h.id}"`)).join('')}</div>
     <h4>Arsenał</h4>${WEAPONS.map((w,i)=>{ const own=S.weapons.includes(i); return `<div class="card" style="margin-bottom:8px"><h3>${i+1}. ${w.name}</h3><p>${w.desc}</p>${own?'<b class="money">✓ W arsenale</b>':`<button data-weapon="${i}" ${S.scales<w.cost?'disabled':''}>Kup za ${w.cost}</button>`}</div>`; }).join('')}</div></div>`;
-  else if(screen==='guide') menu.innerHTML=`<div class="screen">${header('PORADNIK')}<div class="body">${guideHtml()}</div></div>`;
+  else if(screen==='guide') menu.innerHTML=`<div class="screen">${header('PORADNIK','more')}<div class="body">${guideHtml()}</div></div>`;
   else if(screen==='daily') menu.innerHTML=dailyHtml();
   else if(screen==='feedback') menu.innerHTML=feedbackHtml();
   else if(screen==='friends') menu.innerHTML=friendsHtml();
-  else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
-  else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO')}<div class="body"><p class="money">${esc(account.status)}</p>
+  else if(screen==='changelog') menu.innerHTML=`<div class="screen">${header('CO NOWEGO','more')}<div class="body">${CHANGELOG.map(c=>`<h4>v${c.v} · ${c.title} · ${c.date}</h4><ul class="log">${c.items.map(i=>`<li>${i}</li>`).join('')}</ul>`).join('')}</div></div>`;
+  else if(screen==='account') menu.innerHTML=`<div class="screen">${header('KONTO','more')}<div class="body"><p class="money">${esc(account.status)}</p>
     ${account.nick?`<p class="big">Jesteś zalogowany jako ${esc(account.nick)}</p><p>Postęp zapisuje się na koncie sam. Możesz zalogować się na telefonie albo innym komputerze.</p><div class="row"><button class="primary" data-act="invitegame">📨 Zaproś znajomych</button></div>${profileHtml()}${accountManageHtml()}`
     :`<p>Załóż konto, żeby postęp nie zniknął po aktualizacji, czyszczeniu przeglądarki ani zmianie urządzenia. Obecny postęp przejdzie na nowe konto.</p>
     <div class="row"><input type="text" id="acnick" maxlength="14" placeholder="Nick" autocomplete="username"><input type="password" id="acpass" maxlength="100" placeholder="Hasło (min. 6)" autocomplete="current-password"></div>
     <div class="row"><button class="primary" data-act="register">Załóż konto</button><button data-act="login">Zaloguj</button></div><p style="font-size:13px;opacity:.7">Nie używaj hasła z innych stron. Zapomniane hasło może zresetować właściciel gry.</p>${profileHtml()}`}</div></div>`;
-  else if(screen==='upgrades') menu.innerHTML=`<div class="screen">${header('ULEPSZENIA')}<div class="body">${rebirthCard()}<div class="grid">${UPGRADES.map(u=>{ const l=S.upgrades[u.id]||0, max=l>=u.max, c=upgradeCost(u.id,l); return `<div class="card"><h3>${u.name}</h3><p>${u.desc}</p><div style="color:var(--acc)">${'■'.repeat(l)}${'□'.repeat(u.max-l)}</div><button data-up="${u.id}" ${max||S.scales<c?'disabled':''}>${max?'MAX':`Ulepsz za ${c}`}</button></div>`; }).join('')}</div>
+  else if(screen==='upgrades') menu.innerHTML=`<div class="screen">${header('GARAŻ')}<div class="body"><div class="row tabs"><button class="" data-go="garage">🏍 Motocykle i wygląd</button><button class="sel" data-go="upgrades">🔧 Ulepszenia i trofea</button></div>${rebirthCard()}<div class="grid">${UPGRADES.map(u=>{ const l=S.upgrades[u.id]||0, max=l>=u.max, c=upgradeCost(u.id,l); return `<div class="card"><h3>${u.name}</h3><p>${u.desc}</p><div style="color:var(--acc)">${'■'.repeat(l)}${'□'.repeat(u.max-l)}</div><button data-up="${u.id}" ${max||S.scales<c?'disabled':''}>${max?'MAX':`Ulepsz za ${c}`}</button></div>`; }).join('')}</div>
     <h4>Osiągnięcia (+100 łusek każde)</h4><div class="grid">${ACHIEVEMENTS.map(a=>`<div class="card ${S.ach.includes(a.id)?'sel':'lock'}"><h3>${S.ach.includes(a.id)?'🏅 ':''}${a.name}</h3><p>${a.desc}</p></div>`).join('')}</div>
     <h4>Atlas Karpi</h4><div class="grid">${Object.values(ENEMIES).map(e=>`<div class="card"><h3 style="color:#${e.belly.toString(16).padStart(6,'0')}">${e.name}</h3><p>${e.tip}</p></div>`).join('')}</div></div></div>`;
   else if(screen==='leaderboard'){
     const table=(list:Score[])=>list.length?`<table><tr><th>#</th><th>Kierowca</th><th>Punkty</th><th>Karpie</th><th>Fala</th><th>Tryb</th><th>Gracze</th><th>Data</th></tr>${list.slice(0,20).map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td class="money">${s.score}</td><td>${s.kills}</td><td>${s.wave}</td><td>${modeNames[s.mode]||''}${s.rebirth?` ☠${+s.rebirth}`:''}</td><td>${s.players}</td><td>${esc(s.date)}</td></tr>`).join('')}</table>`:'<p>Jeszcze nic. Ryby czekają.</p>';
-    menu.innerHTML=`<div class="screen">${header('RANKING')}<div class="body"><h4>Twoje rekordy (ten komputer)</h4>${table(S.scores)}<h4>Ranking serwera (multiplayer)</h4>${serverScores?table(serverScores):`<p>${netError||'Łączenie…'}</p>`}
+    menu.innerHTML=`<div class="screen">${header('RANKING','team')}<div class="body"><h4>Twoje rekordy (ten komputer)</h4>${table(S.scores)}<h4>Ranking serwera (multiplayer)</h4>${serverScores?table(serverScores):`<p>${netError||'Łączenie…'}</p>`}
       <h4>Statystyki</h4><p>Gry: ${S.stats.games} · Karpie: ${S.stats.kills} · Pojazdy: ${S.stats.vehicles} · Bossowie: ${S.stats.bosses} · Najlepsze combo: ×${S.stats.bestCombo}</p></div></div>`; }
-  else if(screen==='settings') menu.innerHTML=`<div class="screen">${header('USTAWIENIA')}<div class="body">
+  else if(screen==='settings') menu.innerHTML=`<div class="screen">${header('USTAWIENIA','more')}<div class="body">
     <h4>Nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
     ${settingsHtml()}
     <h4>Nowy start</h4><button data-act="restart">🗑 Zresetuj cały postęp</button><p style="font-size:13px;opacity:.7">Kasuje łuski, zakupy, rekordy i osiągnięcia${account.nick?' — także na koncie':''}. Nie da się cofnąć.</p></div></div>`;
-  else if(screen==='multiplayer') menu.innerHTML=`<div class="screen">${header('MULTIPLAYER')}<div class="body"><p class="err">${esc(netError)}</p>
+  else if(screen==='multiplayer') menu.innerHTML=`<div class="screen">${header('MULTIPLAYER','team')}<div class="body"><p class="err">${esc(netError)}</p>
     <h4>Twój nick</h4><input type="text" id="nick" maxlength="14" value="${esc(S.name)}">
     <h4>Szybka gra i nowe pokoje (do 4 graczy)</h4><div class="row"><button class="primary" data-act="quick">⚡ Szybka gra</button><button data-act="create-public">Nowy publiczny</button><button data-act="create-private">Nowy prywatny 🔒</button></div>
     <h4>Dołącz kodem</h4><div class="row"><input type="text" id="code" class="code" maxlength="4" placeholder="KOD"><button data-act="join">Dołącz</button></div>
@@ -427,6 +437,8 @@ conn.onClose=()=>{
 };
 
 /* ================= PRZEBIEG GRY ================= */
+const ALL_PERKS:{id:string;name:string;desc:string;minus?:string}[]=[...PERKS,...RARES];
+const isRare=(offer:string[])=>offer.some(id=>RARES.some(r=>r.id===id));
 let earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0};
 /* ---------- wyzwanie dnia: wszyscy jadą tym samym motocyklem, tą samą trasą ---------- */
 let dailyBoard:{day:string;list:{name:string;score:number;kills:number;wave:number}[];last:{name:string;score:number}[]}|null=null, dailyError='';
@@ -445,7 +457,7 @@ async function loadDaily(){
 }
 function dailyHtml(){
   const day=dayKey(), L=LEVELS[dayLevel(day)], mine=dailyBest(day), b=dailyBoard?.day===day?dailyBoard:null;
-  return `<div class="screen">${header('WYZWANIE DNIA')}<div class="body"><p class="big">${day.split('-').reverse().join('.')} · start: ${L.name}</p>
+  return `<div class="screen">${header('WYZWANIE DNIA','play')}<div class="body"><p class="big">${day.split('-').reverse().join('.')} · start: ${L.name}</p>
     <p>Ta sama trasa dla wszystkich. Wszyscy mają Rometa Komara, trzy bronie i zero ulepszeń. Jedziesz, aż padniesz. Liczy się Twój najlepszy wynik z dzisiaj, próbować możesz do woli. Nowa trasa o północy.</p>
     ${account.champ?`<p class="money">👑 Mistrz z wczoraj: ${esc(account.champ)}</p>`:'<p style="opacity:.75">Zwycięzca dnia dostaje jutro koronę nad głową i 500 łusek.</p>'}
     <div class="row"><button class="primary" data-act="daily" style="font-size:24px">▶ JADĘ</button></div>
@@ -490,7 +502,7 @@ function onSession(m:Extract<S2C,{t:'session'}>){
 
 function startSolo(){ begin(new LocalSession(mode,mode==='campaign'?startLevel:0,myLoadout(),undefined,save.curses)); startTutorial(isTouch,save.stats.games); }
 function begin(s:Session){
-  resetTouch(); goFullscreen(); stopCine(); account.event('game'); session=s; cheating=false; cheated=false; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k=''; stopCredits(); emotes.clear(); marks=[]; netError='';
+  resetTouch(); goFullscreen(); stopCine(); account.event('game'); session=s; cheating=false; cheated=false; seenRun=null; document.querySelector('#cheats')?.remove(); ended=false; paused=false; weapon=0; earned={kills:0,vkills:0,scales:0,gold:0,bosses:0,king:0}; lastState=null; introLevel=-1; shownPerks=''; $('#perks').dataset.k=''; stopCredits(); emotes.clear(); marks=[]; netError='';
   view.reset(); view.hideMenu(); menu.innerHTML=''; (document.activeElement as HTMLElement)?.blur();
   $('#hud').classList.remove('hidden'); document.body.classList.add('playing'); $('#banner').classList.remove('show'); $('#toast').innerHTML=''; $('#labels').innerHTML=''; floaters=[];
   if(keptEarned){ earned=keptEarned; keptEarned=null; }
@@ -531,7 +543,7 @@ function renderOverlay(){
       <button data-act="brag">📣 Pochwal się wynikiem</button><button data-act="quit">Do menu</button></div>`;
   } else if(paused&&pauseSettings) menu.innerHTML=`<div class="modal tall"><h2>USTAWIENIA</h2>${settingsHtml()}<div class="row" style="justify-content:center;margin-top:16px"><button class="primary" data-act="pback">← Wróć</button></div></div>`;
   else if(paused) menu.innerHTML=`<div class="modal"><h2>PAUZA</h2>${session!.online?'<p>W multiplayerze gra toczy się dalej!</p>':''}<p style="line-height:2">${controls}</p>
-    ${p?.perks.length?`<p><span>Bonusy:</span> ${[...new Set(p.perks)].map(id=>`<span>${PERKS.find(x=>x.id===id)!.name}</span> ×${p.perks.filter(x=>x===id).length}`).join(', ')}</p>`:''}
+    ${p?.perks.length?`<p><span>Bonusy:</span> ${[...new Set(p.perks)].map(id=>`<span>${ALL_PERKS.find(x=>x.id===id)!.name}</span> ×${p.perks.filter(x=>x===id).length}`).join(', ')}</p>`:''}
     <button class="primary" data-act="resume">Wracam na drogę</button><button data-act="psettings">⚙ Ustawienia</button>${session!.online?'':'<button data-act="photo">📷 Tryb foto</button>'}<button data-act="quit">Wyjdź do menu (łupy zostają)</button></div>`;
   else menu.innerHTML='';
 }
@@ -553,10 +565,31 @@ function toast(t:string){ const d=document.createElement('div'); d.textContent=t
 let floaters:{el:HTMLElement;x:number;y:number;z:number;t:number}[]=[];
 function floater(x:number,y:number,z:number,text:string,cls:string){ if(floaters.length>40) return; const el=document.createElement('div'); el.className='dmg '+cls; el.textContent=text; $('#labels').appendChild(el); floaters.push({el,x:x+(Math.random()-.5),y:y+1,z,t:.7}); }
 
+/* ---------- misje dnia ---------- */
+let seenRun:{kills:number;vkills:number}|null=null, missionDirty=0;
+function mission(id:MissionId,n=1){
+  if(cheated) return;
+  for(const d of advanceMission(save.missions,dayKey(),id,n)){ save.scales+=d.reward; audio.play('buy'); toast(`Misja wykonana! +${d.reward} łusek`); }
+  missionDirty||=performance.now()+4000;
+}
+function trackMissions(s:State,p:State['players'][number]){
+  if(seenRun){ if(p.kills>seenRun.kills) mission('kills',p.kills-seenRun.kills); if(p.vkills>seenRun.vkills) mission('vehicles',p.vkills-seenRun.vkills); }
+  seenRun={kills:p.kills,vkills:p.vkills};
+  mission('score',p.score); mission('combo',p.bestCombo);
+  if(missionDirty&&performance.now()>missionDirty){ missionDirty=0; persist(save); }
+}
+function missionsHtml(){
+  const day=dayKey(), prog=save.missions.day===day?save.missions.prog:[];
+  return `<div class="missions"><h4>MISJE NA DZIŚ</h4>${dailyMissions(day).map((d,i)=>{ const n=prog[i]||0, ok=n>=d.goal;
+    return `<div class="mi${ok?' done':''}"><span>${d.text}</span><b>${ok?'✓':`+${d.reward} 🐟`}</b><div class="bar"><i style="width:${Math.min(100,n/d.goal*100)}%"></i></div><small>${Math.floor(n)} / ${d.goal}</small></div>`; }).join('')}</div>`;
+}
+
 function onEvents(events:Ev[],s:State){
   const you=session!.you;
   for(const e of events){
     if(!((e.k==='reload'||e.k==='switch'||e.k==='shield')&&e.p!==undefined&&e.p!==you)) audio.play(e.k,e.a);
+    if(e.p===you&&(e.k==='dash'||e.k==='throw'||e.k==='horn'||e.k==='pickup'||e.k==='jumped')) mission(e.k==='throw'?'bombs':e.k==='pickup'?'pickups':e.k==='jumped'?'jumps':e.k);
+    if(e.k==='cleared') mission('waves'); if(e.k==='bossdead') mission('boss');
     switch(e.k){
       case 'hit': case 'vhit': if(save.settings.numbers&&e.p===you) floater(e.x!,e.y!,e.z!,String(e.a),e.b?'crit':e.k==='vhit'?'veh':''); break;
       case 'wave': banner(`FALA ${e.a}`,e.s); break;
@@ -624,7 +657,7 @@ function hud(s:State,dt:number){
   const hpK=p.hp/p.maxHp, low=p.alive&&hpK<.35&&s.phase!=='over', lh=$('#lowhp');
   lh.classList.toggle('on',low); lh.style.opacity=low?String(Math.min(1,.45+(.35-hpK)*2)):'0';
   if(low&&!paused&&(heartT-=dt)<=0){ heartT=.9; audio.play('heart'); }
-  buffHud(s,p);
+  buffHud(s,p); trackMissions(s,p);
   if(s.gas>.5&&!gasOn){ gasOn=true; audio.play('gas'); toast('PEŁNY GAZ!'); } else if(s.gas<.2) gasOn=false;
   const w=WEAPONS[p.weapon], res=p.res[p.weapon];
   $('#wname').textContent=w.name;
@@ -638,7 +671,8 @@ function hud(s:State,dt:number){
   if(!p.alive) dn.textContent=p.lives>0?'Leżysz… sianko pod obrusem zaraz cię postawi.':s.players.length<2?'Koniec jazdy…':`Leżysz! Kolega musi podjechać (${Math.round(p.revive*100)}%).`;
   // karty bonusów
   const perks=$('#perks'), key=p.offer.join(); perks.classList.toggle('hidden',!p.offer.length);
-  if(key!==shownPerks){ shownPerks=key; perks.innerHTML=key?`<div class="row">${p.offer.map((id,i)=>{ const k=PERKS.find(x=>x.id===id)!; return `<div class="card" data-perk="${id}"><h3><kbd>${i+1}</kbd> ${k.name}</h3><p>${k.desc}</p>${p.perks.includes(id)?`<p class="money">masz już ×${p.perks.filter(x=>x===id).length}</p>`:''}</div>`; }).join('')}</div>`:''; }
+  if(key!==shownPerks){ shownPerks=key; const rare=isRare(p.offer);
+    perks.innerHTML=key?`${rare?'<div class="rarehead">RZADKIE BOOSTY</div>':''}<div class="row">${p.offer.map((id,i)=>{ const k=ALL_PERKS.find(x=>x.id===id)!; return `<div class="card${rare?(k.minus?' minus':' gold'):''}" data-perk="${id}"><h3><kbd>${i+1}</kbd> ${k.name}</h3><p>${k.desc}</p>${k.minus?`<p class="bad">${k.minus}</p>`:''}${p.perks.includes(id)?`<p class="money">masz już ×${p.perks.filter(x=>x===id).length}</p>`:''}</div>`; }).join('')}</div>${rare?`<button data-perk="skip"><kbd>4</kbd> Pomiń i weź ${SKIP_SCALES} łusek</button>`:''}`:''; }
   // nicki, liczby obrażeń, strzałki do zagrożeń poza ekranem
   const lab=$('#labels');
   lab.querySelectorAll('.tag,.arrow').forEach(e=>e.remove());

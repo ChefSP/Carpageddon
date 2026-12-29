@@ -1,3 +1,4 @@
+import { offerRares } from '../../shared/sim/step';
 // Kody do testowania — tylko w grze solo. Konsola otwiera się klawiszem ` (pod Esc).
 import { LEVELS, WEAPONS, BIKES } from '../../shared/data';
 import type { BossType } from '../../shared/data';
@@ -9,7 +10,7 @@ import type { Save } from './save';
 export const CHEAT_HELP:[string,string][]=[
   ['BOG','nieśmiertelność (włącz/wyłącz)'],['AMMO','wszystkie bronie, pełna amunicja, 9 bombek'],
   ['FALA','kasuje obecną falę'],['BOSS1 … BOSS4','Mega, Janusz, Karpator, Król'],
-  ['LVL1 … LVL7','skok do lokacji'],['ZLOTY','przywołuje Złotego Karpia'],
+  ['LVL1 … LVL7','skok do lokacji'],['ZLOTY','przywołuje Złotego Karpia'],['ZLOTE','rozdaje rzadkie boosty'],
   ['HP10','zostawia 10 HP (test czerwonego ekranu)'],  ['MLOT','ręka jak młot'],['SILACZ','Karp Dźwigar'],['FINAL','scena zwycięstwa'],['KASA','+5000 łusek (zostaje na stałe)'],
   ['ODBLOKUJ','wszystkie lokacje, motocykle i bronie (na stałe)'],
 ];
@@ -28,6 +29,7 @@ export function runCheat(raw:string,w:World,save:Save):string{
   if(code==='MLOT'){ p.hammer=20; return 'Ręka jak młot!'; }
   if(code==='SILACZ') return summonStrong(w,true)?'Nadchodzi Dźwigar':'Dźwigar już tu jest';
   if(code==='FINAL'){ clear(w); s.phase='win'; return 'Wigilia uratowana'; }
+  if(code==='ZLOTE'){ offerRares(w); return 'Rzadkie karty na stole'; }
   if(code==='ZLOTY'){ const e=spawnEnemy(w,'zloty',0,2,p.z+10); e.vy=8; return 'Złoty Karp!'; }
   if(code==='FALA'){ if(s.phase!=='wave') return 'Teraz nie trwa fala'; clear(w); return 'Fala skasowana'; }
   const lvl=/^LVL([1-7])$/.exec(code);

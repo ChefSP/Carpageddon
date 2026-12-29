@@ -89,6 +89,18 @@ export const UPGRADES = [
 export type Upgrades = Record<string,number>;
 export const upgradeCost = (id:string, lvl:number) => UPGRADES.find(u=>u.id===id)!.cost * (lvl+1);
 
+// Rzadkie boosty: po bossie, każdy tylko raz. „minus” = czerwona karta z haczykiem.
+export const RARES:{id:string;name:string;desc:string;minus?:string}[] = [
+  {id:'back', name:'Strzały do Tyłu', desc:'Każdy strzał wypuszcza też pocisk do tyłu (połowa obrażeń)'},
+  {id:'trail', name:'Ogon z Lampek', desc:'Szarża zostawia na drodze lampki, które rażą karpie'},
+  {id:'pet', name:'Pomocnik Karpik', desc:'Oswojony karp jedzie obok i gryzie innych'},
+  {id:'wave', name:'Babciny Wałek', desc:'Lądowanie po skoku robi falę uderzeniową'},
+  {id:'glass', name:'Szklany Zbyszek', desc:'Obrażenia ×2', minus:'Maksymalne zdrowie o połowę mniejsze'},
+  {id:'heavy', name:'Ciężka Lufa', desc:'Obrażenia ×2', minus:'Magazynki o połowę mniejsze'},
+  {id:'wild', name:'Wściekły Spust', desc:'+60% szybkostrzelności', minus:'Przeładowanie trwa o 60% dłużej'},
+];
+export const SKIP_SCALES = 150;
+
 export const PERKS = [
   {id:'dmg', name:'Ostry Chrzan', desc:'+20% obrażeń'},
   {id:'rate', name:'Kawa Zbożowa', desc:'+15% szybkostrzelności'},

@@ -24,7 +24,9 @@ export function guideHtml():string{
     <li>Fale uderzeniowe, szlaban i tsunami przeskakuj. Lasery i czerwone pola omijaj.</li>
     <li>Szarża chroni przed przeszkodami na drodze i taranuje.</li>
     <li>Gdy padniesz w co-opie, kolega stojący obok Cię podniesie.</li></ul>
-  <h4>Czapki i skórki</h4><p>Odblokowują je osiągnięcia i poziomy odrodzenia. Wybierasz je w GARAGE, niczego nie wzmacniają.</p>
+  <h4>Rzadkie boosty</h4><p>Po każdym bossie dostajesz dwie złote karty i jedną czerwoną z minusem. Każdą można mieć tylko raz. Możesz je też pominąć i wziąć 150 łusek.</p>
+  <h4>Misje dnia</h4><p>Trzy misje na dziś widać w menu głównym. Łuski wpadają od razu po wykonaniu. O północy przychodzą nowe.</p>
+  <h4>Czapki i skórki</h4><p>Odblokowują je osiągnięcia i poziomy odrodzenia. Wybierasz je w GARAŻU, niczego nie wzmacniają.</p>
   <h4>Klątwy</h4><p>Dobrowolne utrudnienia przed startem (w co-opie wybiera gospodarz). Każda dodaje procent do łusek z gry. W wyzwaniu dnia ich nie ma.</p>
   <h4>Mistrz dnia</h4><p>Kto wygra wyzwanie dnia, przez następny dzień jeździ z koroną i dostaje 500 łusek.</p>
   <h4>Znajomi i co-op</h4><ul class="log"><li>Znajomych dodajesz po nicku (oboje musicie mieć konto). Widzisz, kto gra, i możesz dołączyć.</li>

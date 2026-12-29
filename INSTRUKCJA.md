@@ -33,6 +33,8 @@ Na GitHubie nowy folder tworzysz tak: Add file → Create new file → wpisz `cl
 | Nazwy broni, motocykli, karpi, bossów, lokacji, osiągnięć, czapek | `shared/data.ts` |
 | Billboardy przy drodze | `client/render/world.ts` → `BILLBOARDS` |
 | Poradnik | `client/ui/guide.ts` |
+| Misje dnia (treść, cele, nagrody) | `shared/missions.ts` |
+| Rzadkie boosty | `shared/data.ts` → `RARES` |
 | „Co nowego” | `shared/changelog.ts` |
 | Menu, przyciski, komunikaty | `client/main.ts` |
 

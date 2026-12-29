@@ -1,8 +1,8 @@
-import { GAS, Z_MAX, LEVELS, PERKS, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
+import { GAS, Z_MAX, LEVELS, PERKS, RARES, SKIP_SCALES, VEHICLES, WEAPONS, ENEMIES, BOSSES, ROAD_HALF, type EnemyType, type BossType } from '../data';
 import { emptyInput, type Input, type Player } from '../types';
 import { World, rand, pick, emit, alivePlayers, spawnEnemy, spawnVehicle, hurtPlayer, magSize, perkCount, route, isEndless, cursed } from './core';
 import { dayLevel } from '../daily';
-import { stepPlayer, stepBullets, summonStrong } from './player';
+import { stepPlayer, stepLamps, stepBullets, summonStrong } from './player';
 import { stepEnemies, stepVehicles, stepThreats } from './enemies';
 import { spawnBoss, stepBoss } from './boss';
 
@@ -32,18 +32,34 @@ function startWave(w:World){
 }
 function nextWave(w:World){ if(route(w,'wave',()=>startWave(w))) summonStrong(w); }
 
-function offerPerks(w:World){
-  route(w,'perk',()=>{ for(const p of w.s.players){ const bag=[...PERKS]; p.offer=[]; for(let i=0;i<3;i++) p.offer.push(bag.splice(Math.floor(w.rnd()*bag.length),1)[0].id); } });
+function offerPerks(w:World,rare=false){
+  route(w,'perk',()=>{ for(const p of w.s.players){
+    if(rare){ // dwie złote i jedna z minusem; losowanie zawsze zużywa tyle samo liczb
+      const mix=(list:typeof RARES)=>{ const a=list.map(r=>r.id); for(let i=a.length-1;i>0;i--){ const j=Math.floor(w.rnd()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a.filter(id=>!p.perks.includes(id)); };
+      const offer=[...mix(RARES.filter(r=>!r.minus)).slice(0,2),...mix(RARES.filter(r=>r.minus)).slice(0,1)];
+      if(offer.length){ p.offer=offer; continue; }
+    }
+    const bag=[...PERKS]; p.offer=[]; for(let i=0;i<3;i++) p.offer.push(bag.splice(Math.floor(w.rnd()*bag.length),1)[0].id); } });
 }
 export function choosePerk(w:World,pid:number,id:string){
-  const p=w.s.players.find(q=>q.id===pid); if(!p||!p.offer.includes(id)) return;
+  const p=w.s.players.find(q=>q.id===pid); if(!p) return;
+  if(id==='skip'){ if(!isRareOffer(p.offer)) return; p.offer=[]; p.scales+=SKIP_SCALES; emit(w,{k:'perk',p:pid}); return; }
+  if(!p.offer.includes(id)) return;
   p.offer=[]; p.perks.push(id);
+  if(id==='glass'){ p.maxHp=Math.round(p.maxHp/2); p.hp=Math.min(p.hp,p.maxHp); }
+  if(id==='heavy'){ for(let i=0;i<WEAPONS.length;i++) p.mag[i]=Math.min(p.mag[i],magSize(p,i)); }
   if(id==='hp'){ p.maxHp+=25; if(!cursed(w,'glod')) p.hp=p.maxHp; }
   if(id==='ammo'){ for(let i=0;i<WEAPONS.length;i++){ p.res[i]=WEAPONS[i].reserve; p.mag[i]=magSize(p,i);} p.bombs+=2; }
   emit(w,{k:'perk',p:pid});
 }
 
-function intermission(w:World){
+export const isRareOffer=(offer:string[])=>offer.some(id=>RARES.some(r=>r.id===id));
+/** Pokazuje rzadkie karty wszystkim (kody testowe). */
+export const offerRares=(w:World)=>offerPerks(w,true);
+/** Koniec czasu: zwykłą kartę bierzemy za gracza, rzadka przepada. */
+function autoPick(w:World,p:Player){ if(!p.offer.length) return; if(isRareOffer(p.offer)) p.offer=[]; else choosePerk(w,p.id,p.offer[0]); }
+
+function intermission(w:World,rare=false){
   const s=w.s; s.phase='break'; s.phaseT=12; s.bullets=s.bullets.filter(b=>b.owner>=0); s.hazards=[];
   for(const p of s.players){ // odpoczynek: wstają wszyscy, trochę zdrowia i amunicji
     if(!p.alive){ p.alive=true; p.hp=p.maxHp*.5; p.inv=3; emit(w,{k:'revive',x:p.x,y:1,z:p.z,p:p.id}); }
@@ -51,7 +67,8 @@ function intermission(w:World){
     for(const i of p.weapons) if(isFinite(WEAPONS[i].reserve)) p.res[i]=Math.min(WEAPONS[i].reserve,p.res[i]+Math.ceil(WEAPONS[i].reserve*.3));
     p.bombs=Math.max(p.bombs,Math.min(6,p.bombs+(s.waveNum%2?1:0))); // nie zabiera bombek zebranych ponad 6
   }
-  offerPerks(w);
+  offerPerks(w,rare);
+  if(rare) s.phaseT=15;
 }
 
 function advance(w:World){
@@ -73,7 +90,7 @@ function advance(w:World){
 function nextLevel(w:World){
   const s=w.s;
   if(s.level>=LEVELS.length-1){ s.phase='win'; emit(w,{k:'win'}); return; }
-  s.level++; s.wave=0; s.phase='intro'; s.phaseT=5; s.enemies=[]; s.vehicles=[]; s.obstacles=[]; s.pickups=[]; s.hazards=[];
+  s.level++; s.wave=0; s.phase='intro'; s.phaseT=5; s.enemies=[]; s.vehicles=[]; s.obstacles=[]; s.pickups=[]; s.hazards=[]; s.trails=[];
   emit(w,{k:'level',a:s.level});
 }
 
@@ -94,8 +111,8 @@ function director(w:World,dt:number){
     if(!s.boss){
       w.bossIdx++; emit(w,{k:'msg',s:'BOSS POKONANY!'});
       s.enemies=[];
-      if(s.mode==='campaign'){ s.phase='clear'; s.phaseT=8; offerPerks(w); }
-      else intermission(w);
+      if(s.mode==='campaign'){ s.phase='clear'; s.phaseT=13; offerPerks(w,true); }
+      else intermission(w,true);
     }
     return;
   }
@@ -103,12 +120,12 @@ function director(w:World,dt:number){
     s.phaseT-=dt;
     if(s.players.every(p=>!p.offer.length)) s.phaseT=Math.min(s.phaseT,2.5);
     if(s.phaseT<=0){
-      for(const p of s.players) if(p.offer.length) choosePerk(w,p.id,p.offer[0]);
+      for(const p of s.players) autoPick(w,p);
       if(s.mode==='campaign' && s.wave>=WAVES_PER_LEVEL && !LEVELS[s.level].boss) nextLevel(w); else advance(w);
     }
     return;
   }
-  if(s.phase==='clear'){ s.phaseT-=dt; if(s.phaseT<=0){ for(const p of s.players){ if(p.offer.length) choosePerk(w,p.id,p.offer[0]); p.alive=true; p.hp=p.maxHp; } nextLevel(w); } }
+  if(s.phase==='clear'){ s.phaseT-=dt; if(s.players.every(p=>!p.offer.length)) s.phaseT=Math.min(s.phaseT,6); if(s.phaseT<=0){ for(const p of s.players){ autoPick(w,p); p.alive=true; p.hp=p.maxHp; } nextLevel(w); } }
 }
 
 function stepWorldObjects(w:World,dt:number){
@@ -198,6 +215,7 @@ export function step(w:World,inputs:Map<number,Input>,dt:number){
   stepEnemies(w,dt);
   stepBoss(w,dt);
   stepBullets(w,dt);
+  stepLamps(w,dt,s.speed);
   stepThreats(w,dt);
   stepWorldObjects(w,dt);
   revives(w,dt);

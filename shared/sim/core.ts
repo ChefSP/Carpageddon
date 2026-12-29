@@ -22,7 +22,7 @@ export function createWorld(mode:Mode, level:number, seed=Date.now()):World{
   // w wyzwaniu dnia trasa (fale, przeszkody, bonusy) ma osobny generator — walka jej nie przestawia
   return { rnd, droute:mode==='daily'?{wave:make(seed^0x9e3779b9),obstacle:make(seed^0x517cc1b7),wall:make(seed^0x2545f491),perk:make(seed^0x6c8e9cf5)}:null, events:[], nextId:1, queue:[], loose:[], obstacleT:4, wallT:12, strongLevel:-1, startLevel:mode==='daily'?level:0, bossIdx:0, rebirth:0,
     s:{ curses:[], t:0, mode, level, wave:0, waveNum:0, phase:'intro', phaseT:3.5, dist:0, speed:LEVELS[level].speed, gas:0, totalKills:0, difficulty:1, rebirth:0,
-      players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[] } };
+      players:[], enemies:[], vehicles:[], boss:null, bullets:[], pickups:[], obstacles:[], hazards:[], trails:[] } };
 }
 
 /** Wykonuje fragment „reżyserski” na generatorze trasy. */
@@ -51,7 +51,7 @@ export function addPlayer(w:World, id:number, l:Loadout):Player{
 /** Koszt szarży po boostach (ten sam na serwerze, w predykcji i na pasku). */
 export const dashCost=(p:Player)=>DASH.cost*Math.pow(.85,perkCount(p,'turbo'));
 export const perkCount=(p:Player,id:string)=>{ let n=0; for(const x of p.perks) if(x===id) n++; return n; };
-export const magSize=(p:Player,i:number)=>Math.round(WEAPONS[i].mag*(1+.12*(p.up.mag|0)));
+export const magSize=(p:Player,i:number)=>Math.max(1,Math.round(WEAPONS[i].mag*(1+.12*(p.up.mag|0))*(p.perks.includes('heavy')?.5:1)));
 
 export function spawnEnemy(w:World, type:EnemyType, x:number,y:number,z:number, veh=0):Enemy{
   const d=ENEMIES[type]; const hp=Math.round(d.hp*w.s.difficulty*(1+.35*w.rebirth));

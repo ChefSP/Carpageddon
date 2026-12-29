@@ -1,5 +1,6 @@
 // Nowe wpisy dopisuj na górze. Pierwszy wpis = aktualna wersja gry.
 export const CHANGELOG:{v:string;date:string;title:string;items:string[]}[]=[
+  {v:'1.11',date:'29.12.2026',title:'Menu od nowa, misje i rzadkie boosty',items:['Menu główne to teraz cztery przyciski','Trzy misje dzienne za łuski','Rzadkie boosty po bossie, w tym takie z minusem']},
   {v:'1.10',date:'28.12.2026',title:'Więcej boostów',items:['Nowe boosty po fali','Własne modele 3D w folderze gry','Przywracanie kopii danych w panelu']},
   {v:'1.9',date:'28.12.2026',title:'Więcej ekipy',items:['Znajomi, zaproszenia i wyniki na WhatsAppie','Samouczek przy pierwszej grze','Licznik czasu do końca wydarzenia','Profil i nowe opcje konta','Gra nie budzi serwera, kiedy nic nie robisz']},
   {v:'1.8',date:'28.12.2026',title:'Kontakt i zgłoszenia',items:['Zgłaszanie błędów i pomysłów prosto z menu','Nowe napisy końcowe','Gra przygotowana pod wyszukiwarkę Google']},

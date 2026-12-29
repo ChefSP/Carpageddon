@@ -15,7 +15,7 @@ const V=new THREE.Vector3();
 export class GameView {
   renderer:THREE.WebGLRenderer; scene=new THREE.Scene(); camera=new THREE.PerspectiveCamera(62,1,.5,400);
   env:Environment; fx:Effects; private composer:EffectComposer; private bloom:UnrealBloomPass; useBloom=true;
-  private enemies=new Map<number,Fish&{shadow?:boolean}>(); private vehicles=new Map<number,Truck>(); private players=new Map<number,Bike&{key:string;revive:THREE.Mesh;shield:THREE.Mesh;hammers:THREE.Group}>();
+  private enemies=new Map<number,Fish&{shadow?:boolean}>(); private lamps=new Map<number,{root:THREE.Mesh}>(); private lampGeo=new THREE.IcosahedronGeometry(.32,1); private lampMats=[0xff4040,0x60ff80,0xffd040].map(c=>new THREE.MeshBasicMaterial({color:c,toneMapped:false})); private vehicles=new Map<number,Truck>(); private players=new Map<number,Bike&{key:string;revive:THREE.Mesh;shield:THREE.Mesh;hammers:THREE.Group;pet?:Fish;lunge?:{x:number;z:number;t:number}}>();
   private pickups=new Map<number,THREE.Object3D>(); private obstacles=new Map<number,THREE.Object3D>(); private hazards=new Map<number,THREE.Mesh>(); private boss?:{id:number;fish:Fish;truck?:Truck};
   private bullets:THREE.InstancedMesh; private bigShots=new Map<number,THREE.Object3D>(); private wrecks:{o:THREE.Object3D;v:THREE.Vector3;spin:THREE.Vector3;life:number}[]=[];
   private laser:THREE.LineSegments; private marker:THREE.Mesh; private camPos=new THREE.Vector3(0,7,-12); private look=new THREE.Vector3(0,1,8); private sun:THREE.DirectionalLight;
@@ -74,7 +74,7 @@ export class GameView {
   }
 
   reset(){
-    for(const m of [this.enemies,this.vehicles,this.players] as Map<number,{root:THREE.Object3D}>[]){ for(const o of m.values()) this.scene.remove(o.root); m.clear(); }
+    for(const m of [this.enemies,this.vehicles,this.players,this.lamps] as Map<number,{root:THREE.Object3D}>[]){ for(const o of m.values()) this.scene.remove(o.root); m.clear(); }
     for(const m of [this.pickups,this.obstacles,this.hazards,this.bigShots] as Map<number,THREE.Object3D>[]){ for(const o of m.values()) this.scene.remove(o); m.clear(); }
     if(this.boss){ this.scene.remove(this.boss.fish.root); if(this.boss.truck) this.scene.remove(this.boss.truck.root); this.boss=undefined; }
     for(const w of this.wrecks) this.scene.remove(w.o); this.wrecks=[];
@@ -117,6 +117,8 @@ export class GameView {
           const t=e.a?this.vehicles.get(e.a):undefined; if(t){ this.vehicles.delete(e.a!); t.bar.root.visible=false; this.wrecks.push({o:t.root,v:new THREE.Vector3((Math.random()-.5)*8,11,-4),spin:new THREE.Vector3(2+Math.random()*2,Math.random()*3-1.5,(Math.random()-.5)*4),life:1.8}); } break; }
         case 'boom': fx.explosion(x,y,z,e.a||4); fx.shake=Math.min(1,fx.shake+(e.a||4)*.07); break;
         case 'zap': fx.bolt(new THREE.Vector3(x,y,z),new THREE.Vector3(e.a,e.b,e.c)); break;
+        case 'spark': fx.sparks(x,y,z,0x80ffe0,8,5); break;
+        case 'bite': { fx.sparks(x,y,z,0xff9040,10,5); const o=e.p!==undefined?this.players.get(e.p):undefined; if(o) o.lunge={x,z,t:.25}; break; }
         case 'dash': fx.ring(x,.3,z,3.2,0x60c0ff,.3); fx.flash(x,1,z,0x60b0ff,18); break;
         case 'hurt': fx.sparks(x,y,z,0xff3030,10,6); break;
         case 'crash': fx.sparks(x,y,z,0xffb040,14,8); fx.wreck(x,.3,z,0x9a7a50); break;
@@ -157,6 +159,14 @@ export class GameView {
       for(const w of o.wheels) w.rotation.x+=dt*s.speed*(p.alive?2.2:0);
       const dx=p.aimx-p.x, dz=p.aimz-p.z; o.gun.rotation.order='YXZ'; o.gun.rotation.y=Math.atan2(dx,dz)-o.root.rotation.y; o.gun.rotation.x=-Math.atan2(p.aimy-(p.y+1.5),Math.hypot(dx,dz));
       o.revive.visible=!p.alive; if(!p.alive) o.revive.scale.setScalar(1+Math.sin(t*6)*.08+p.revive*.6);
+      if(p.perks.includes('pet')){ // Pomocnik Karpik jedzie obok, przy ugryzieniu doskakuje do celu
+        if(!o.pet){ o.pet=makeCarp('zwykly'); o.pet.root.scale.setScalar(.6); o.root.add(o.pet.root); }
+        const l=o.lunge, k=l&&l.t>0?Math.sin(Math.PI*(1-l.t/.25)):0; if(l) l.t-=dt;
+        const hx=2, hz=-.2;
+        o.pet.root.visible=p.alive;
+        o.pet.root.position.set(hx+(l?(l.x-p.x-hx)*k:0),.9+Math.abs(Math.sin(t*6+p.id))*.5,hz+(l?(l.z-p.z-hz)*k:0));
+        o.pet.root.rotation.y=k&&l?Math.atan2(l.x-p.x-hx,l.z-p.z-hz):0; o.pet.tail.rotation.y=Math.sin(t*14)*.7;
+      }
       o.hammers.visible=p.hammer>0&&p.alive; o.hammers.rotation.y+=dt*11;
       o.shield.visible=p.shield>0; o.shield.rotation.y+=dt*2;
       o.lean.visible=!(p.inv>0&&p.alive&&Math.floor(t*14)%2===0);
@@ -166,6 +176,9 @@ export class GameView {
       if(p.quad>0&&Math.random()<dt*20) this.fx.trail(p.x+Math.random()-.5,p.y+Math.random()*2,p.z,0xc060ff,.12,.4);
     });
 
+    this.sync(this.lamps,s.trails||[],l=>({root:new THREE.Mesh(this.lampGeo,this.lampMats[l.id%3])}),o=>o.root,(o,l)=>{
+      o.root.position.set(l.x,.35+Math.sin(t*8+l.id)*.08,l.z); o.root.scale.setScalar(Math.min(1,l.t)*(1+Math.sin(t*11+l.id*2)*.2));
+    });
     this.sync(this.vehicles,s.vehicles,v=>makeVehicle(v.type,v.id),o=>o.root,(o,v)=>{
       const k=v.hp/v.maxHp;
       o.root.position.set(v.x,Math.abs(Math.sin(t*17+v.id))*.04,v.z);
